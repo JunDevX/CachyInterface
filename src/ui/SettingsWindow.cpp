@@ -494,7 +494,11 @@ bool SettingsWindow::ToggleRow(const char* label, bool* value, float column) {
     ImDrawList* draw = ImGui::GetWindowDrawList();
     const ImVec2 minimum = ImGui::GetItemRectMin();
     const ImVec2 maximum = ImGui::GetItemRectMax();
-    const ImU32 track = ImGui::GetColorU32(ImLerp(ImVec4(0.22f, 0.26f, 0.31f, 1.0f), kAccent, knob));
+    const ImVec4 offColor(0.22f, 0.26f, 0.31f, 1.0f);
+    const ImVec4 trackColor(offColor.x + (kAccent.x - offColor.x) * knob,
+                            offColor.y + (kAccent.y - offColor.y) * knob,
+                            offColor.z + (kAccent.z - offColor.z) * knob, 1.0f);
+    const ImU32 track = ImGui::GetColorU32(trackColor);
     draw->AddRectFilled(minimum, maximum, track, height * 0.5f);
 
     const float radius = height * 0.5f - 2.0f * sc;
