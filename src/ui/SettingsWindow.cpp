@@ -714,7 +714,10 @@ void SettingsWindow::DrawCustomization() {
     ImGui::PopStyleVar(2);
 
     if (dirty) app.ApplyLive();
-    if (persist) app.SaveNow();
+    if (persist) {
+        app.ApplyLive();
+        app.SaveNow();
+    }
 }
 
 void SettingsWindow::DrawSystem() {

@@ -258,7 +258,12 @@ void Panel::Apply(const Settings& settings) {
     if (!wasVisible) {
         ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
     }
-    Paint();
+
+    const ULONGLONG now = GetTickCount64();
+    if (!wasVisible || now - lastPaintTick_ >= 33) {
+        Paint();
+        lastPaintTick_ = now;
+    }
 }
 
 void Panel::InvalidatePosition() { hasRequest_ = false; }

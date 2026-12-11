@@ -59,6 +59,7 @@ private:
     UINT lastEdge_ = 0;
     bool hasRequest_ = false;
     int lastMinute_ = -1;
+    ULONGLONG lastPaintTick_ = 0;
 
     std::vector<HWND> windows_;
     std::unordered_map<HWND, Gdiplus::Bitmap*> icons_;
