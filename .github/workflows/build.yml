@@ -19,19 +19,27 @@ jobs:
     name: Windows x64
     runs-on: windows-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.ref }}
-          fetch-depth: 1
+      # The repository uses the sha256 object format, which the git client shipped
+      # with the runner cannot clone, so the sources are fetched as an archive.
+      - name: Fetch sources
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'cachyinterface-src.zip'
+          $url = "https://codeload.github.com/$env:GITHUB_REPOSITORY/zip/$env:GITHUB_SHA"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          Expand-Archive -Path $archive -DestinationPath $env:RUNNER_TEMP -Force
+          $root = Get-ChildItem $env:RUNNER_TEMP -Directory |
+            Where-Object { $_.Name -like 'CachyInterface-*' } |
+            Select-Object -First 1
+          if (-not $root) { throw 'The source archive did not contain the expected directory.' }
+          Copy-Item -Path (Join-Path $root.FullName '*') -Destination $env:GITHUB_WORKSPACE -Recurse -Force
 
       - name: Cache CMake dependencies
         uses: actions/cache@v4
         with:
-          path: |
-            build/_deps
-            build/deps
-          key: cmake-deps-${{ runner.os }}-imgui-1.90.9-json-3.11.3
+          path: build/deps
+          key: cmake-deps-${{ runner.os }}-imgui-1.90.9-json-3.11.3-v2
 
       - name: Configure CMake
         run: cmake -S . -B ${{ env.BUILD_DIR }} -G "Visual Studio 17 2022" -A x64

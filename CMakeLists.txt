@@ -15,31 +15,42 @@ endif ()
 
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-include(FetchContent)
+set(DEPS_DIR "${CMAKE_BINARY_DIR}/deps")
 
 # --- Dear ImGui -----------------------------------------------------------
-FetchContent_Declare(
-    imgui
-    GIT_REPOSITORY https://github.com/ocornut/imgui.git
-    GIT_TAG v1.90.9
-    GIT_SHALLOW TRUE)
+set(IMGUI_DIR "${DEPS_DIR}/imgui-1.90.9")
 
-FetchContent_MakeAvailable(imgui)
+if (NOT EXISTS "${IMGUI_DIR}/imgui.cpp")
+    set(IMGUI_ARCHIVE "${DEPS_DIR}/imgui-1.90.9.zip")
+    file(MAKE_DIRECTORY "${DEPS_DIR}")
+    message(STATUS "Downloading Dear ImGui v1.90.9")
+    file(DOWNLOAD
+        "https://github.com/ocornut/imgui/archive/refs/tags/v1.90.9.zip"
+        "${IMGUI_ARCHIVE}"
+        STATUS IMGUI_DOWNLOAD_STATUS
+        TLS_VERIFY ON)
+    list(GET IMGUI_DOWNLOAD_STATUS 0 IMGUI_DOWNLOAD_CODE)
+    if (NOT IMGUI_DOWNLOAD_CODE EQUAL 0)
+        list(GET IMGUI_DOWNLOAD_STATUS 1 IMGUI_DOWNLOAD_ERROR)
+        message(FATAL_ERROR "Failed to download Dear ImGui: ${IMGUI_DOWNLOAD_ERROR}")
+    endif ()
+    file(ARCHIVE_EXTRACT INPUT "${IMGUI_ARCHIVE}" DESTINATION "${DEPS_DIR}")
+endif ()
 
 set(IMGUI_SOURCES
-    ${imgui_SOURCE_DIR}/imgui.cpp
-    ${imgui_SOURCE_DIR}/imgui_draw.cpp
-    ${imgui_SOURCE_DIR}/imgui_tables.cpp
-    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
-    ${imgui_SOURCE_DIR}/backends/imgui_impl_win32.cpp
-    ${imgui_SOURCE_DIR}/backends/imgui_impl_dx11.cpp)
+    ${IMGUI_DIR}/imgui.cpp
+    ${IMGUI_DIR}/imgui_draw.cpp
+    ${IMGUI_DIR}/imgui_tables.cpp
+    ${IMGUI_DIR}/imgui_widgets.cpp
+    ${IMGUI_DIR}/backends/imgui_impl_win32.cpp
+    ${IMGUI_DIR}/backends/imgui_impl_dx11.cpp)
 
 # --- nlohmann/json (single header) ---------------------------------------
-set(JSON_INCLUDE_DIR "${CMAKE_BINARY_DIR}/deps")
-set(JSON_HEADER "${JSON_INCLUDE_DIR}/nlohmann/json.hpp")
+set(JSON_INCLUDE_DIR "${DEPS_DIR}")
+set(JSON_HEADER "${DEPS_DIR}/nlohmann/json.hpp")
 
 if (NOT EXISTS "${JSON_HEADER}")
-    file(MAKE_DIRECTORY "${JSON_INCLUDE_DIR}/nlohmann")
+    file(MAKE_DIRECTORY "${DEPS_DIR}/nlohmann")
     file(DOWNLOAD
         "https://raw.githubusercontent.com/nlohmann/json/v3.11.3/single_include/nlohmann/json.hpp"
         "${JSON_HEADER}"
@@ -68,8 +79,8 @@ add_executable(CachyInterface WIN32
 target_include_directories(CachyInterface PRIVATE
     src
     ${CMAKE_SOURCE_DIR}/resources
-    ${imgui_SOURCE_DIR}
-    ${imgui_SOURCE_DIR}/backends
+    ${IMGUI_DIR}
+    ${IMGUI_DIR}/backends
     ${JSON_INCLUDE_DIR})
 
 target_compile_definitions(CachyInterface PRIVATE
