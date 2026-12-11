@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(CachyInterface
-    VERSION 0.1.4
+    VERSION 0.1.5
     DESCRIPTION "Tray panel and taskbar customisation for Windows"
     LANGUAGES CXX)
 
@@ -67,11 +67,13 @@ endif ()
 add_executable(CachyInterface WIN32
     src/main.cpp
     src/core/App.cpp
+    src/core/AppCatalog.cpp
     src/core/Autostart.cpp
     src/core/Settings.cpp
     src/core/Text.cpp
     src/ui/Panel.cpp
     src/ui/SettingsWindow.cpp
+    src/ui/StartMenu.cpp
     src/ui/TextureLoader.cpp
     ${IMGUI_SOURCES}
     resources/app.rc)
@@ -89,7 +91,7 @@ target_compile_definitions(CachyInterface PRIVATE
     NOMINMAX
     WIN32_LEAN_AND_MEAN
     _CRT_SECURE_NO_WARNINGS
-    CACHY_VERSION="0.1.4"
+    CACHY_VERSION="0.1.5"
     CACHY_EDITION="Public Beta")
 
 target_compile_options(CachyInterface PRIVATE /utf-8 /W3 /EHsc /MP)

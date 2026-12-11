@@ -36,6 +36,9 @@ time in the settings sidebar.
 | | |
 |---|---|
 | **Tray first** | Lives quietly in the notification area. Left click opens settings, right click opens the menu. |
+| **Start menu** | The CachyOS button opens a paged grid of every application from the Start Menu, with icons. |
+| **Pinned apps** | Shortcuts pinned to the Windows taskbar appear next to the start button and launch on click. |
+| **Motion** | The launcher fades and slides in, toggles and hover states animate, settings pages cross-fade. |
 | **Tray menu** | Run at startup · Settings · Show panel · Hide the native taskbar · Exit. |
 | **Panel placement** | Bottom (default), top, left or right screen edge, reserved through the Windows AppBar API. |
 | **Shape** | Panel thickness, corner radius, gap from the screen edge and inner padding — all in pixels. |

@@ -11,6 +11,7 @@
 #include <cwchar>
 
 #include "core/App.h"
+#include "core/AppCatalog.h"
 #include "resource.h"
 
 namespace {
@@ -185,6 +186,7 @@ bool Panel::Create(HINSTANCE instance) {
     if (!hwnd_) return false;
 
     LoadIcons();
+    LoadPinned();
     SetTimer(hwnd_, kRefreshTimer, kRefreshIntervalMs, nullptr);
     return true;
 }
@@ -205,6 +207,8 @@ void Panel::Destroy() {
 
     for (auto& entry : icons_) delete entry.second;
     icons_.clear();
+    for (PinnedApp& app : pinned_) delete app.icon;
+    pinned_.clear();
     ReleaseIcons();
 }
 
@@ -229,6 +233,25 @@ void Panel::ReleaseIcons() {
     }
 }
 
+void Panel::LoadPinned() {
+    std::vector<AppShortcut> shortcuts = LoadPinnedApps();
+    for (AppShortcut& shortcut : shortcuts) {
+        PinnedApp app;
+        app.name = shortcut.name;
+        app.path = shortcut.path;
+        app.icon = shortcut.icon;
+        shortcut.icon = nullptr;
+        pinned_.push_back(std::move(app));
+        if (pinned_.size() >= 10) break;
+    }
+    FreeAppShortcuts(shortcuts);
+}
+
+void Panel::LaunchPinned(int index) const {
+    if (index < 0 || index >= static_cast<int>(pinned_.size())) return;
+    ShellExecuteW(nullptr, L"open", pinned_[static_cast<size_t>(index)].path.c_str(), nullptr, nullptr,
+                  SW_SHOWNORMAL);
+}
 bool Panel::RefreshItems() {
     EnumContext ctx;
     ctx.processId = GetCurrentProcessId();
@@ -556,12 +579,27 @@ void Panel::Draw(Gdiplus::Graphics& graphics, int width, int height) {
         areaEnd = startPos - gap;
     }
 
+    std::vector<Hit> entries;
+    entries.reserve(pinned_.size() + windows_.size());
+    for (size_t i = 0; i < pinned_.size(); ++i) {
+        Hit hit;
+        hit.kind = HitKind::Pinned;
+        hit.pinned = static_cast<int>(i);
+        entries.push_back(hit);
+    }
+    for (HWND window : windows_) {
+        Hit hit;
+        hit.kind = HitKind::Task;
+        hit.window = window;
+        entries.push_back(hit);
+    }
+
     int capacity = 0;
     if (areaEnd > areaStart) {
         capacity = static_cast<int>(std::floor((areaEnd - areaStart + gap) / (crossSize + gap)));
     }
     capacity = std::max(0, capacity);
-    const int count = std::min(static_cast<int>(windows_.size()), capacity);
+    const int count = std::min(static_cast<int>(entries.size()), capacity);
 
     const float total = count > 0 ? count * crossSize + (count - 1) * gap : 0.0f;
     float cursor = areaStart;
@@ -572,15 +610,21 @@ void Panel::Draw(Gdiplus::Graphics& graphics, int width, int height) {
     }
     cursor = std::max(cursor, areaStart);
 
+    int pinnedShown = 0;
+    float groupSeparator = 0.0f;
+    bool haveGroupSeparator = false;
     for (int i = 0; i < count; ++i) {
-        Hit hit;
+        Hit hit = entries[static_cast<size_t>(i)];
         hit.rect = makeRect(cursor);
-        hit.kind = HitKind::Task;
-        hit.window = windows_[static_cast<size_t>(i)];
         hits_.push_back(hit);
+        if (hit.kind == HitKind::Pinned) {
+            ++pinnedShown;
+        } else if (pinnedShown > 0 && !haveGroupSeparator) {
+            groupSeparator = cursor - gap * 0.5f;
+            haveGroupSeparator = true;
+        }
         cursor += crossSize + gap;
     }
-
     if (showDesktop) {
         Hit hit;
         hit.rect = desktopRect;
@@ -622,6 +666,18 @@ void Panel::Draw(Gdiplus::Graphics& graphics, int width, int height) {
             if (hovered) FillRoundRect(graphics, hit.rect, 9.0f * sc, hoverFill);
             DrawShowDesktopIcon(graphics, hit.rect, palette.textDim, sc);
             continue;
+        }        if (hit.kind == HitKind::Pinned) {
+            if (hovered) FillRoundRect(graphics, hit.rect, 10.0f * sc, hoverFill);
+            if (hit.pinned >= 0 && hit.pinned < static_cast<int>(pinned_.size())) {
+                const PinnedApp& app = pinned_[static_cast<size_t>(hit.pinned)];
+                if (app.icon) {
+                    const float side = std::min(22.0f * sc, hit.rect.Width - 12.0f * sc);
+                    const Gdiplus::RectF box(hit.rect.X + (hit.rect.Width - side) * 0.5f,
+                                             hit.rect.Y + (hit.rect.Height - side) * 0.5f, side, side);
+                    graphics.DrawImage(app.icon, box);
+                }
+            }
+            continue;
         }
 
         const bool active = (hit.window == foreground);
@@ -652,6 +708,16 @@ void Panel::Draw(Gdiplus::Graphics& graphics, int width, int height) {
         }
     }
 
+    if (haveGroupSeparator) {
+        Gdiplus::Pen divider(palette.border, 1.0f);
+        if (horizontal) {
+            graphics.DrawLine(&divider, groupSeparator, panelRect.Y + pad * 1.15f, groupSeparator,
+                              panelRect.Y + panelRect.Height - pad * 1.15f);
+        } else {
+            graphics.DrawLine(&divider, panelRect.X + pad * 1.15f, groupSeparator,
+                              panelRect.X + panelRect.Width - pad * 1.15f, groupSeparator);
+        }
+    }
     if (horizontal && separatorSpace > 0.0f) {
         Gdiplus::Pen divider(palette.border, 1.0f);
         graphics.DrawLine(&divider, separatorPos, panelRect.Y + pad * 1.15f, separatorPos,
@@ -801,11 +867,17 @@ LRESULT Panel::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
             if (index >= 0 && static_cast<size_t>(index) < hits_.size()) {
                 const Hit& hit = hits_[static_cast<size_t>(index)];
                 if (hit.kind == HitKind::Start) {
-                    POINT point{};
-                    GetCursorPos(&point);
-                    App::Instance().ShowStartMenu(point);
+                    RECT panelRect{};
+                    GetWindowRect(hwnd_, &panelRect);
+                    RECT anchor{panelRect.left + static_cast<LONG>(hit.rect.X),
+                                panelRect.top + static_cast<LONG>(hit.rect.Y),
+                                panelRect.left + static_cast<LONG>(hit.rect.X + hit.rect.Width),
+                                panelRect.top + static_cast<LONG>(hit.rect.Y + hit.rect.Height)};
+                    App::Instance().ToggleStartMenu(anchor, settings_.edge);
                 } else if (hit.kind == HitKind::Desktop) {
                     App::Instance().ShowDesktop();
+                } else if (hit.kind == HitKind::Pinned) {
+                    LaunchPinned(hit.pinned);
                 } else if (hit.window) {
                     ActivateWindow(hit.window);
                     RefreshItems();

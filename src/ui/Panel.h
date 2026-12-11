@@ -5,6 +5,7 @@
 #include <objidl.h>
 #include <gdiplus.h>
 
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -22,12 +23,19 @@ public:
     bool IsVisible() const { return visible_; }
 
 private:
-    enum class HitKind { Start, Task, Desktop };
+    enum class HitKind { Start, Task, Desktop, Pinned };
 
     struct Hit {
         Gdiplus::RectF rect;
         HWND window = nullptr;
+        int pinned = -1;
         HitKind kind = HitKind::Task;
+    };
+
+    struct PinnedApp {
+        std::wstring name;
+        std::wstring path;
+        Gdiplus::Bitmap* icon = nullptr;
     };
 
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
@@ -44,6 +52,8 @@ private:
 
     bool LoadIcons();
     void ReleaseIcons();
+    void LoadPinned();
+    void LaunchPinned(int index) const;
 
     Gdiplus::Bitmap* IconFor(HWND window);
     void PruneIconCache();
@@ -62,6 +72,7 @@ private:
     ULONGLONG lastPaintTick_ = 0;
 
     std::vector<HWND> windows_;
+    std::vector<PinnedApp> pinned_;
     std::unordered_map<HWND, Gdiplus::Bitmap*> icons_;
     std::vector<Hit> hits_;
     int hover_ = -1;

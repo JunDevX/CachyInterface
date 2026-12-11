@@ -8,6 +8,7 @@
 #include "core/Settings.h"
 
 class Panel;
+class StartMenu;
 class SettingsWindow;
 
 class App {
@@ -31,6 +32,7 @@ public:
     bool SettingsVisible() const;
 
     void ShowStartMenu(POINT screenPoint);
+    void ToggleStartMenu(const RECT& anchor, PanelEdge edge);
     void ShowDesktop();
     void Quit();
 
@@ -72,6 +74,7 @@ private:
 
     SettingsStore store_;
     std::unique_ptr<Panel> panel_;
+    std::unique_ptr<StartMenu> startMenu_;
     std::unique_ptr<SettingsWindow> settings_;
 
     bool settingsReady_ = false;

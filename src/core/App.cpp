@@ -1,4 +1,4 @@
-﻿#include "core/App.h"
+#include "core/App.h"
 
 #include <commdlg.h>
 #include <shellapi.h>
@@ -11,6 +11,7 @@
 #include "resource.h"
 #include "ui/Panel.h"
 #include "ui/SettingsWindow.h"
+#include "ui/StartMenu.h"
 
 namespace {
 
@@ -79,6 +80,9 @@ bool App::Initialize(HINSTANCE instance) {
     panel_ = std::make_unique<Panel>();
     if (!panel_->Create(instance)) return false;
 
+    startMenu_ = std::make_unique<StartMenu>();
+    if (!startMenu_->Create(instance)) startMenu_.reset();
+
     ApplyAll();
     AddTrayIcon();
     return true;
@@ -115,6 +119,10 @@ void App::Shutdown() {
     if (taskbarHidden_) {
         SetNativeTaskbarVisible(true);
         taskbarHidden_ = false;
+    }
+    if (startMenu_) {
+        startMenu_->Destroy();
+        startMenu_.reset();
     }
     if (panel_) {
         panel_->Destroy();
@@ -154,6 +162,10 @@ void App::HideSettings() {
 
 bool App::SettingsVisible() const { return settingsReady_ && settings_ && settings_->Visible(); }
 
+void App::ToggleStartMenu(const RECT& anchor, PanelEdge edge) {
+    if (!startMenu_) return;
+    startMenu_->Toggle(anchor, edge);
+}
 void App::ShowDesktop() {
     INPUT inputs[4] = {};
     inputs[0].type = INPUT_KEYBOARD;
