@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(CachyInterface
-    VERSION 0.1.0
+    VERSION 0.1.3
     DESCRIPTION "Tray panel and taskbar customisation for Windows"
     LANGUAGES CXX)
 
@@ -89,7 +89,7 @@ target_compile_definitions(CachyInterface PRIVATE
     NOMINMAX
     WIN32_LEAN_AND_MEAN
     _CRT_SECURE_NO_WARNINGS
-    CACHY_VERSION="0.1"
+    CACHY_VERSION="0.1.3"
     CACHY_EDITION="Public Beta")
 
 target_compile_options(CachyInterface PRIVATE /utf-8 /W3 /EHsc /MP)

@@ -9,8 +9,8 @@ IDB_CACHY_WHITE RCDATA "icons/cachyos-white.png"
 IDR_APP_MANIFEST RT_MANIFEST "app.manifest"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 0,1,0,0
- PRODUCTVERSION 0,1,0,0
+ FILEVERSION 0,1,3,0
+ PRODUCTVERSION 0,1,3,0
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS 0x40004L
@@ -23,12 +23,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "JunnDeveloperX"
             VALUE "FileDescription", "CachyInterface - tray panel and taskbar customisation"
-            VALUE "FileVersion", "0.1.0"
+            VALUE "FileVersion", "0.1.3"
             VALUE "InternalName", "CachyInterface"
             VALUE "LegalCopyright", "GPL-3.0-or-later"
             VALUE "OriginalFilename", "CachyInterface.exe"
             VALUE "ProductName", "CachyInterface"
-            VALUE "ProductVersion", "0.1.0 Public Beta"
+            VALUE "ProductVersion", "0.1.3 Public Beta"
         END
     END
     BLOCK "VarFileInfo"
