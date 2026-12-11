@@ -1,0 +1,646 @@
+#include "ui/Panel.h"
+
+#include <windowsx.h>
+
+#include <dwmapi.h>
+#include <shellapi.h>
+#include <shlwapi.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cwchar>
+
+#include "core/App.h"
+#include "resource.h"
+
+namespace {
+
+constexpr UINT_PTR kRefreshTimer = 1;
+constexpr UINT kRefreshIntervalMs = 1500;
+constexpr size_t kMaxTaskButtons = 16;
+
+Gdiplus::Color Rgba(BYTE r, BYTE g, BYTE b, BYTE a = 255) { return Gdiplus::Color(a, r, g, b); }
+
+void AddRoundRect(Gdiplus::GraphicsPath& path, const Gdiplus::RectF& rect, float radius) {
+    const float maxRadius = std::min(rect.Width, rect.Height) * 0.5f;
+    const float r = std::max(0.0f, std::min(radius, maxRadius));
+    if (r <= 0.5f) {
+        path.AddRectangle(rect);
+        return;
+    }
+    const float d = r * 2.0f;
+    path.AddArc(rect.X, rect.Y, d, d, 180.0f, 90.0f);
+    path.AddArc(rect.X + rect.Width - d, rect.Y, d, d, 270.0f, 90.0f);
+    path.AddArc(rect.X + rect.Width - d, rect.Y + rect.Height - d, d, d, 0.0f, 90.0f);
+    path.AddArc(rect.X, rect.Y + rect.Height - d, d, d, 90.0f, 90.0f);
+    path.CloseFigure();
+}
+
+void FillRoundRect(Gdiplus::Graphics& graphics, const Gdiplus::RectF& rect, float radius, const Gdiplus::Color& color) {
+    Gdiplus::GraphicsPath path;
+    AddRoundRect(path, rect, radius);
+    Gdiplus::SolidBrush brush(color);
+    graphics.FillPath(&brush, &path);
+}
+
+float DpiScaleFor(HWND hwnd) {
+    HDC dc = hwnd ? GetDC(hwnd) : GetDC(nullptr);
+    int dpi = dc ? GetDeviceCaps(dc, LOGPIXELSY) : 96;
+    if (dc) ReleaseDC(hwnd, dc);
+    if (dpi <= 0) dpi = 96;
+    return static_cast<float>(dpi) / 96.0f;
+}
+
+struct EnumContext {
+    std::vector<HWND> found;
+    DWORD processId = 0;
+};
+
+BOOL CALLBACK CollectWindowsProc(HWND hwnd, LPARAM lparam) {
+    auto* ctx = reinterpret_cast<EnumContext*>(lparam);
+    if (!IsWindowVisible(hwnd)) return TRUE;
+    if (GetWindowTextLengthW(hwnd) == 0) return TRUE;
+    if (GetAncestor(hwnd, GA_ROOT) != hwnd) return TRUE;
+
+    const LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    if (exStyle & WS_EX_TOOLWINDOW) return TRUE;
+
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid == ctx->processId) return TRUE;
+
+    int cloaked = 0;
+    if (SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked != 0) {
+        return TRUE;
+    }
+
+    ctx->found.push_back(hwnd);
+    return TRUE;
+}
+
+Gdiplus::Bitmap* WindowBitmap(HWND window) {
+    DWORD_PTR big = 0;
+    if (SendMessageTimeoutW(window, WM_GETICON, ICON_BIG, 0, SMTO_ABORTIFHUNG, 80, &big) && big != 0) {
+        Gdiplus::Bitmap* bitmap = Gdiplus::Bitmap::FromHICON(reinterpret_cast<HICON>(big));
+        if (bitmap && bitmap->GetLastStatus() == Gdiplus::Ok) return bitmap;
+        delete bitmap;
+    }
+
+    HICON fallback = reinterpret_cast<HICON>(GetClassLongPtrW(window, GCLP_HICON));
+    if (!fallback) fallback = reinterpret_cast<HICON>(GetClassLongPtrW(window, GCLP_HICONSM));
+    if (!fallback) fallback = LoadIconW(nullptr, IDI_APPLICATION);
+    if (!fallback) return nullptr;
+
+    Gdiplus::Bitmap* bitmap = Gdiplus::Bitmap::FromHICON(fallback);
+    if (bitmap && bitmap->GetLastStatus() == Gdiplus::Ok) return bitmap;
+    delete bitmap;
+    return nullptr;
+}
+
+Gdiplus::Image* ImageFromResource(HINSTANCE instance, int resourceId, IStream** keepAlive) {
+    HRSRC res = FindResourceW(instance, MAKEINTRESOURCEW(resourceId), RT_RCDATA);
+    if (!res) return nullptr;
+    HGLOBAL handle = LoadResource(instance, res);
+    if (!handle) return nullptr;
+    const void* data = LockResource(handle);
+    DWORD size = SizeofResource(instance, res);
+    if (!data || size == 0) return nullptr;
+
+    IStream* stream = SHCreateMemStream(static_cast<const BYTE*>(data), size);
+    if (!stream) return nullptr;
+
+    Gdiplus::Image* image = Gdiplus::Image::FromStream(stream, FALSE);
+    if (!image || image->GetLastStatus() != Gdiplus::Ok) {
+        delete image;
+        stream->Release();
+        return nullptr;
+    }
+    *keepAlive = stream;
+    return image;
+}
+
+}  // namespace
+
+bool Panel::Create(HINSTANCE instance) {
+    instance_ = instance;
+
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = &Panel::WndProc;
+    wc.hInstance = instance;
+    wc.lpszClassName = L"CachyInterface.Panel";
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    RegisterClassExW(&wc);
+
+    hwnd_ = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, wc.lpszClassName,
+                            L"CachyInterface", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, instance, this);
+    if (!hwnd_) return false;
+
+    LoadIcons();
+    SetTimer(hwnd_, kRefreshTimer, kRefreshIntervalMs, nullptr);
+    return true;
+}
+
+void Panel::Destroy() {
+    if (hwnd_) {
+        KillTimer(hwnd_, kRefreshTimer);
+        if (appbarRegistered_) {
+            APPBARDATA abd{};
+            abd.cbSize = sizeof(abd);
+            abd.hWnd = hwnd_;
+            SHAppBarMessage(ABM_REMOVE, &abd);
+            appbarRegistered_ = false;
+        }
+        DestroyWindow(hwnd_);
+        hwnd_ = nullptr;
+    }
+    ReleaseIcons();
+}
+
+bool Panel::LoadIcons() {
+    iconBlue_ = ImageFromResource(instance_, IDB_CACHY_BLUE, &iconBlueStream_);
+    iconWhite_ = ImageFromResource(instance_, IDB_CACHY_WHITE, &iconWhiteStream_);
+    return iconBlue_ != nullptr || iconWhite_ != nullptr;
+}
+
+void Panel::ReleaseIcons() {
+    delete iconBlue_;
+    delete iconWhite_;
+    iconBlue_ = nullptr;
+    iconWhite_ = nullptr;
+    if (iconBlueStream_) {
+        iconBlueStream_->Release();
+        iconBlueStream_ = nullptr;
+    }
+    if (iconWhiteStream_) {
+        iconWhiteStream_->Release();
+        iconWhiteStream_ = nullptr;
+    }
+}
+
+void Panel::RefreshItems() {
+    EnumContext ctx;
+    ctx.processId = GetCurrentProcessId();
+    EnumWindows(&CollectWindowsProc, reinterpret_cast<LPARAM>(&ctx));
+
+    std::vector<HWND> ordered;
+    ordered.reserve(ctx.found.size());
+    for (HWND window : windows_) {
+        if (!IsWindow(window)) continue;
+        if (std::find(ctx.found.begin(), ctx.found.end(), window) == ctx.found.end()) continue;
+        ordered.push_back(window);
+    }
+    for (HWND window : ctx.found) {
+        if (std::find(ordered.begin(), ordered.end(), window) == ordered.end()) ordered.push_back(window);
+    }
+    if (ordered.size() > kMaxTaskButtons) ordered.resize(kMaxTaskButtons);
+    windows_ = std::move(ordered);
+}
+
+void Panel::Apply(const Settings& settings) {
+    if (!hwnd_) return;
+
+    settings_ = settings;
+    scale_ = DpiScaleFor(hwnd_);
+
+    if (!settings.panelEnabled) {
+        if (appbarRegistered_) {
+            APPBARDATA abd{};
+            abd.cbSize = sizeof(abd);
+            abd.hWnd = hwnd_;
+            SHAppBarMessage(ABM_REMOVE, &abd);
+            appbarRegistered_ = false;
+        }
+        ShowWindow(hwnd_, SW_HIDE);
+        visible_ = false;
+        positioned_ = false;
+        return;
+    }
+
+    RefreshItems();
+    Position();
+    visible_ = true;
+    ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+    Paint();
+}
+
+void Panel::Position() {
+    if (!hwnd_) return;
+
+    HMONITOR monitor = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (!GetMonitorInfoW(monitor, &info)) return;
+    RECT work = info.rcWork;
+
+    const int inset = static_cast<int>(std::lround(settings_.edgeInset * scale_));
+    const int thickness = static_cast<int>(std::lround(settings_.thickness * scale_));
+    const int reserve = thickness + inset * 2;
+
+    RECT bar = work;
+    UINT edge = ABE_BOTTOM;
+    switch (settings_.edge) {
+        case PanelEdge::Top:
+            edge = ABE_TOP;
+            bar.bottom = work.top + reserve;
+            break;
+        case PanelEdge::Left:
+            edge = ABE_LEFT;
+            bar.right = work.left + reserve;
+            break;
+        case PanelEdge::Right:
+            edge = ABE_RIGHT;
+            bar.left = work.right - reserve;
+            break;
+        case PanelEdge::Bottom:
+        default:
+            edge = ABE_BOTTOM;
+            bar.top = work.bottom - reserve;
+            break;
+    }
+
+    APPBARDATA abd{};
+    abd.cbSize = sizeof(abd);
+    abd.hWnd = hwnd_;
+    abd.uEdge = edge;
+
+    if (appbarRegistered_ && positioned_ && lastEdge_ == edge && EqualRect(&lastBar_, &bar)) return;
+
+    if (!appbarRegistered_) {
+        SHAppBarMessage(ABM_NEW, &abd);
+        appbarRegistered_ = true;
+    }
+    abd.rc = bar;
+    SHAppBarMessage(ABM_SETPOS, &abd);
+
+    RECT target = abd.rc;
+    if (target.right - target.left < 8 || target.bottom - target.top < 8) target = bar;
+
+    SetWindowPos(hwnd_, HWND_TOPMOST, target.left, target.top, target.right - target.left,
+                 target.bottom - target.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+
+    lastBar_ = bar;
+    lastEdge_ = edge;
+    positioned_ = true;
+}
+
+void Panel::Paint() {
+    if (!hwnd_ || !visible_) return;
+
+    RECT rc{};
+    GetWindowRect(hwnd_, &rc);
+    const int width = rc.right - rc.left;
+    const int height = rc.bottom - rc.top;
+    if (width <= 0 || height <= 0) return;
+
+    HDC screen = GetDC(nullptr);
+    if (!screen) return;
+    HDC memory = CreateCompatibleDC(screen);
+    if (!memory) {
+        ReleaseDC(nullptr, screen);
+        return;
+    }
+
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = width;
+    bmi.bmiHeader.biHeight = -height;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    void* bits = nullptr;
+    HBITMAP dib = CreateDIBSection(screen, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!dib || !bits) {
+        if (dib) DeleteObject(dib);
+        DeleteDC(memory);
+        ReleaseDC(nullptr, screen);
+        return;
+    }
+    HGDIOBJ previous = SelectObject(memory, dib);
+
+    {
+        Gdiplus::Bitmap canvas(width, height, width * 4, Gdiplus::PixelFormat32bppPARGB,
+                              static_cast<BYTE*>(bits));
+        if (canvas.GetLastStatus() == Gdiplus::Ok) {
+            Gdiplus::Graphics graphics(&canvas);
+            graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
+            graphics.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
+            graphics.Clear(Gdiplus::Color(0, 0, 0, 0));
+            Draw(graphics, width, height);
+        }
+    }
+
+    BLENDFUNCTION blend{};
+    blend.BlendOp = AC_SRC_OVER;
+    blend.SourceConstantAlpha = 255;
+    blend.AlphaFormat = AC_SRC_ALPHA;
+
+    POINT source{0, 0};
+    SIZE size{width, height};
+    POINT destination{rc.left, rc.top};
+    UpdateLayeredWindow(hwnd_, screen, &destination, &size, memory, &source, 0, &blend, ULW_ALPHA);
+
+    SelectObject(memory, previous);
+    DeleteObject(dib);
+    DeleteDC(memory);
+    ReleaseDC(nullptr, screen);
+}
+
+void Panel::Draw(Gdiplus::Graphics& graphics, int width, int height) {
+    const Settings& s = settings_;
+    const bool horizontal = (s.edge == PanelEdge::Bottom || s.edge == PanelEdge::Top);
+    const float sc = scale_;
+
+    const float inset = static_cast<float>(s.edgeInset) * sc;
+    const float radius = static_cast<float>(s.cornerRadius) * sc;
+    const Gdiplus::RectF panelRect(inset, inset, static_cast<float>(width) - inset * 2.0f,
+                                   static_cast<float>(height) - inset * 2.0f);
+    if (panelRect.Width <= 4.0f || panelRect.Height <= 4.0f) return;
+
+    Gdiplus::GraphicsPath panelPath;
+    AddRoundRect(panelPath, panelRect, radius);
+
+    Gdiplus::SolidBrush background(Rgba(22, 25, 31, 244));
+    graphics.FillPath(&background, &panelPath);
+
+    Gdiplus::Pen border(Rgba(255, 255, 255, 26), 1.0f);
+    graphics.DrawPath(&border, &panelPath);
+
+    Gdiplus::Pen accent(Rgba(47, 212, 180, 110), 1.2f);
+    if (s.edge == PanelEdge::Bottom) {
+        graphics.DrawLine(&accent, panelRect.X + radius + 8.0f, panelRect.Y + 0.6f,
+                          panelRect.X + panelRect.Width - radius - 8.0f, panelRect.Y + 0.6f);
+    } else if (s.edge == PanelEdge::Top) {
+        graphics.DrawLine(&accent, panelRect.X + radius + 8.0f, panelRect.Y + panelRect.Height - 0.6f,
+                          panelRect.X + panelRect.Width - radius - 8.0f, panelRect.Y + panelRect.Height - 0.6f);
+    } else if (s.edge == PanelEdge::Left) {
+        graphics.DrawLine(&accent, panelRect.X + panelRect.Width - 0.6f, panelRect.Y + radius + 8.0f,
+                          panelRect.X + panelRect.Width - 0.6f, panelRect.Y + panelRect.Height - radius - 8.0f);
+    } else {
+        graphics.DrawLine(&accent, panelRect.X + 0.6f, panelRect.Y + radius + 8.0f, panelRect.X + 0.6f,
+                          panelRect.Y + panelRect.Height - radius - 8.0f);
+    }
+
+    const float pad = static_cast<float>(s.contentPadding) * sc;
+    const float crossSize = std::max(24.0f, (horizontal ? panelRect.Height : panelRect.Width) - pad * 2.0f);
+    const float gap = std::max(2.0f, 5.0f * sc);
+    const float clockWidth = (horizontal && s.showClock) ? 62.0f * sc : 0.0f;
+
+    const float alongStart = (horizontal ? panelRect.X : panelRect.Y) + pad;
+    const float alongEnd = (horizontal ? panelRect.X + panelRect.Width : panelRect.Y + panelRect.Height) - pad;
+    const float usableEnd = alongEnd - clockWidth;
+    const float crossStart = (horizontal ? panelRect.Y : panelRect.X) + pad;
+
+    auto makeRect = [&](float along) {
+        if (horizontal) return Gdiplus::RectF(along, crossStart, crossSize, crossSize);
+        return Gdiplus::RectF(crossStart, along, crossSize, crossSize);
+    };
+
+    hits_.clear();
+
+    const float startPos = s.startButtonLeading ? alongStart : (usableEnd - crossSize);
+    {
+        Hit hit;
+        hit.rect = makeRect(startPos);
+        hit.kind = HitKind::Start;
+        hit.window = nullptr;
+        hits_.push_back(hit);
+    }
+
+    float areaStart = alongStart;
+    float areaEnd = usableEnd;
+    if (s.startButtonLeading) {
+        areaStart = startPos + crossSize + gap;
+    } else {
+        areaEnd = startPos - gap;
+    }
+
+    int capacity = 0;
+    if (areaEnd > areaStart) {
+        capacity = static_cast<int>(std::floor((areaEnd - areaStart + gap) / (crossSize + gap)));
+    }
+    capacity = std::max(0, capacity);
+    const int count = std::min(static_cast<int>(windows_.size()), capacity);
+
+    const float total = count > 0 ? count * crossSize + (count - 1) * gap : 0.0f;
+    float cursor = areaStart;
+    if (s.contentAlign == ContentAlign::Center) {
+        cursor = areaStart + (areaEnd - areaStart - total) * 0.5f;
+    } else if (s.contentAlign == ContentAlign::End) {
+        cursor = areaEnd - total;
+    }
+    cursor = std::max(cursor, areaStart);
+
+    for (int i = 0; i < count; ++i) {
+        Hit hit;
+        hit.rect = makeRect(cursor);
+        hit.kind = HitKind::Task;
+        hit.window = windows_[static_cast<size_t>(i)];
+        hits_.push_back(hit);
+        cursor += crossSize + gap;
+    }
+
+    HWND foreground = GetForegroundWindow();
+    Gdiplus::Image* startIcon = (s.iconStyle == IconStyle::White) ? iconWhite_ : iconBlue_;
+    if (!startIcon) startIcon = iconBlue_ ? iconBlue_ : iconWhite_;
+
+    graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+
+    for (size_t i = 0; i < hits_.size(); ++i) {
+        const Hit& hit = hits_[i];
+        const bool hovered = (static_cast<int>(i) == hover_);
+
+        if (hit.kind == HitKind::Start) {
+            if (hovered) FillRoundRect(graphics, hit.rect, 10.0f * sc, Rgba(47, 212, 180, 70));
+            if (startIcon) {
+                const float side = std::min(static_cast<float>(s.iconSize) * sc, hit.rect.Width - 8.0f * sc);
+                const Gdiplus::RectF box(hit.rect.X + (hit.rect.Width - side) * 0.5f,
+                                         hit.rect.Y + (hit.rect.Height - side) * 0.5f, side, side);
+                graphics.DrawImage(startIcon, box);
+            }
+            continue;
+        }
+
+        const bool active = (hit.window == foreground);
+        if (active) {
+            FillRoundRect(graphics, hit.rect, 10.0f * sc, Rgba(47, 212, 180, 64));
+        } else if (hovered) {
+            FillRoundRect(graphics, hit.rect, 10.0f * sc, Rgba(255, 255, 255, 18));
+        }
+
+        Gdiplus::Bitmap* bitmap = WindowBitmap(hit.window);
+        if (bitmap) {
+            const float side = std::min(22.0f * sc, hit.rect.Width - 12.0f * sc);
+            const Gdiplus::RectF box(hit.rect.X + (hit.rect.Width - side) * 0.5f,
+                                     hit.rect.Y + (hit.rect.Height - side) * 0.5f, side, side);
+            graphics.DrawImage(bitmap, box);
+            delete bitmap;
+        }
+
+        if (active) {
+            if (horizontal) {
+                const Gdiplus::RectF marker(hit.rect.X + hit.rect.Width * 0.28f, hit.rect.Y + hit.rect.Height - 3.0f,
+                                            hit.rect.Width * 0.44f, 2.0f);
+                FillRoundRect(graphics, marker, 1.0f, Rgba(47, 212, 180, 235));
+            } else {
+                const Gdiplus::RectF marker(hit.rect.X + 1.0f, hit.rect.Y + hit.rect.Height * 0.28f, 2.0f,
+                                            hit.rect.Height * 0.44f);
+                FillRoundRect(graphics, marker, 1.0f, Rgba(47, 212, 180, 235));
+            }
+        }
+    }
+
+    if (horizontal && s.showClock && clockWidth > 0.0f) {
+        SYSTEMTIME now{};
+        GetLocalTime(&now);
+        wchar_t text[16] = {};
+        swprintf_s(text, L"%02d:%02d", now.wHour, now.wMinute);
+
+        Gdiplus::Font font(L"Segoe UI", std::max(9.0f, 13.0f * sc), Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+        if (font.GetLastStatus() == Gdiplus::Ok) {
+            Gdiplus::StringFormat format;
+            format.SetAlignment(Gdiplus::StringAlignmentFar);
+            format.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+            Gdiplus::SolidBrush brush(Rgba(236, 241, 246, 235));
+            const Gdiplus::RectF clockRect(alongEnd - clockWidth, panelRect.Y, clockWidth, panelRect.Height);
+            graphics.DrawString(text, -1, &font, clockRect, &format, &brush);
+        }
+    }
+}
+
+int Panel::HitTest(int x, int y) const {
+    for (size_t i = 0; i < hits_.size(); ++i) {
+        if (hits_[i].rect.Contains(static_cast<float>(x), static_cast<float>(y))) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+void Panel::ActivateWindow(HWND window) const {
+    if (!window || !IsWindow(window)) return;
+
+    if (GetForegroundWindow() == window) {
+        ShowWindow(window, SW_MINIMIZE);
+        return;
+    }
+    if (IsIconic(window)) ShowWindow(window, SW_RESTORE);
+
+    HWND foreground = GetForegroundWindow();
+    const DWORD foregroundThread = foreground ? GetWindowThreadProcessId(foreground, nullptr) : 0;
+    const DWORD ownThread = GetCurrentThreadId();
+    bool attached = false;
+    if (foregroundThread != 0 && foregroundThread != ownThread) {
+        attached = AttachThreadInput(foregroundThread, ownThread, TRUE) != FALSE;
+    }
+    SetForegroundWindow(window);
+    if (attached) AttachThreadInput(foregroundThread, ownThread, FALSE);
+}
+
+LRESULT CALLBACK Panel::WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
+    Panel* self = nullptr;
+    if (message == WM_NCCREATE) {
+        auto* create = reinterpret_cast<CREATESTRUCTW*>(lparam);
+        self = static_cast<Panel*>(create->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+        if (self) self->hwnd_ = hwnd;
+    } else {
+        self = reinterpret_cast<Panel*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    }
+
+    if (self) return self->HandleMessage(message, wparam, lparam);
+    return DefWindowProcW(hwnd, message, wparam, lparam);
+}
+
+LRESULT Panel::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
+    switch (message) {
+        case WM_TIMER:
+            if (wparam == kRefreshTimer) {
+                RefreshItems();
+                Paint();
+                return 0;
+            }
+            break;
+
+        case WM_PAINT: {
+            PAINTSTRUCT ps{};
+            BeginPaint(hwnd_, &ps);
+            EndPaint(hwnd_, &ps);
+            return 0;
+        }
+
+        case WM_ERASEBKGND:
+            return 1;
+
+        case WM_MOUSEMOVE: {
+            const int x = GET_X_LPARAM(lparam);
+            const int y = GET_Y_LPARAM(lparam);
+            const int hover = HitTest(x, y);
+            if (hover != hover_) {
+                hover_ = hover;
+                Paint();
+            }
+            if (!trackingLeave_) {
+                TRACKMOUSEEVENT track{};
+                track.cbSize = sizeof(track);
+                track.dwFlags = TME_LEAVE;
+                track.hwndTrack = hwnd_;
+                TrackMouseEvent(&track);
+                trackingLeave_ = true;
+            }
+            return 0;
+        }
+
+        case WM_MOUSELEAVE:
+            trackingLeave_ = false;
+            if (hover_ != -1) {
+                hover_ = -1;
+                Paint();
+            }
+            return 0;
+
+        case WM_LBUTTONUP: {
+            const int x = GET_X_LPARAM(lparam);
+            const int y = GET_Y_LPARAM(lparam);
+            const int index = HitTest(x, y);
+            if (index >= 0 && static_cast<size_t>(index) < hits_.size()) {
+                const Hit& hit = hits_[static_cast<size_t>(index)];
+                if (hit.kind == HitKind::Start) {
+                    POINT point{};
+                    GetCursorPos(&point);
+                    App::Instance().ShowStartMenu(point);
+                } else if (hit.window) {
+                    ActivateWindow(hit.window);
+                    RefreshItems();
+                    Paint();
+                }
+            }
+            return 0;
+        }
+
+        case WM_RBUTTONUP: {
+            POINT point{};
+            GetCursorPos(&point);
+            App::Instance().ShowStartMenu(point);
+            return 0;
+        }
+
+        case WM_DPICHANGED:
+            positioned_ = false;
+            Apply(settings_);
+            return 0;
+
+        case WM_DISPLAYCHANGE:
+            positioned_ = false;
+            Apply(settings_);
+            return 0;
+
+        case WM_SETTINGCHANGE:
+            Apply(settings_);
+            return 0;
+
+        default:
+            break;
+    }
+    return DefWindowProcW(hwnd_, message, wparam, lparam);
+}
