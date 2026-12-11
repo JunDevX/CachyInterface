@@ -19,6 +19,10 @@ constexpr UINT_PTR kRefreshTimer = 1;
 constexpr UINT kRefreshIntervalMs = 1500;
 constexpr size_t kMaxTaskButtons = 16;
 
+// PixelFormat32bppPARGB is exposed as a macro by the Platform SDK, which
+// cannot be used after a namespace qualifier, so the value is spelled out.
+constexpr Gdiplus::PixelFormat kFormatPremultipliedArgb = static_cast<Gdiplus::PixelFormat>(0x000E200B);
+
 Gdiplus::Color Rgba(BYTE r, BYTE g, BYTE b, BYTE a = 255) { return Gdiplus::Color(a, r, g, b); }
 
 void AddRoundRect(Gdiplus::GraphicsPath& path, const Gdiplus::RectF& rect, float radius) {
@@ -320,7 +324,7 @@ void Panel::Paint() {
     HGDIOBJ previous = SelectObject(memory, dib);
 
     {
-        Gdiplus::Bitmap canvas(width, height, width * 4, Gdiplus::PixelFormat32bppPARGB,
+        Gdiplus::Bitmap canvas(width, height, width * 4, kFormatPremultipliedArgb,
                               static_cast<BYTE*>(bits));
         if (canvas.GetLastStatus() == Gdiplus::Ok) {
             Gdiplus::Graphics graphics(&canvas);

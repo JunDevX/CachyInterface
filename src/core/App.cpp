@@ -139,7 +139,7 @@ void App::Shutdown() {
 
 void App::ShowSettings() {
     if (!settingsReady_ || !settings_) {
-        const std::wstring message = ToWide(S("CachyInterface settings are unavailable.",
+        const std::wstring message = ToWide(::S("CachyInterface settings are unavailable.",
                                               "Настройки CachyInterface недоступны."));
         MessageBoxW(nullptr, message.c_str(), L"CachyInterface", MB_ICONERROR);
         return;
@@ -241,7 +241,7 @@ void App::UpdateTrayTip() {
     nid.uFlags = NIF_TIP;
 
     std::wstring tip = L"CachyInterface · ";
-    tip += ToWide(S("panel and customization", "панель и кастомизация"));
+    tip += ToWide(::S("panel and customization", "панель и кастомизация"));
     wcsncpy_s(nid.szTip, tip.c_str(), _TRUNCATE);
     Shell_NotifyIconW(NIM_MODIFY, &nid);
 }
@@ -265,16 +265,16 @@ void App::ShowStartMenu(POINT screenPoint) {
         AppendMenuW(menu, flags, id, ToWide(text).c_str());
     };
 
-    append(MF_STRING, kMenuSettings, S("Settings", "Настройки"));
+    append(MF_STRING, kMenuSettings, ::S("Settings", "Настройки"));
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     append(MF_STRING | (store_.data.runAtStartup ? MF_CHECKED : MF_UNCHECKED), kMenuStartup,
-           S("Start with Windows", "Запускать с Windows"));
+           ::S("Start with Windows", "Запускать с Windows"));
     append(MF_STRING | (store_.data.panelEnabled ? MF_CHECKED : MF_UNCHECKED), kMenuPanel,
-           S("Show panel", "Показывать панель"));
+           ::S("Show panel", "Показывать панель"));
     append(MF_STRING | (store_.data.hideNativeTaskbar ? MF_CHECKED : MF_UNCHECKED), kMenuHideTaskbar,
-           S("Hide Windows taskbar", "Скрывать панель задач Windows"));
+           ::S("Hide Windows taskbar", "Скрывать панель задач Windows"));
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    append(MF_STRING, kMenuExit, S("Exit", "Выход"));
+    append(MF_STRING, kMenuExit, ::S("Exit", "Выход"));
 
     SetForegroundWindow(host_);
     const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, screenPoint.x,
@@ -319,9 +319,9 @@ void App::ExportSettings(bool cachyProfile) {
     if (!GetSaveFileNameW(&dialog)) return;
 
     if (store_.ExportTo(path)) {
-        Notify(S("Settings exported successfully.", "Настройки успешно экспортированы."));
+        Notify(::S("Settings exported successfully.", "Настройки успешно экспортированы."));
     } else {
-        Notify(S("Could not write the settings file.", "Не удалось записать файл настроек."));
+        Notify(::S("Could not write the settings file.", "Не удалось записать файл настроек."));
     }
 }
 
@@ -339,7 +339,7 @@ void App::ImportSettings() {
     if (!GetOpenFileNameW(&dialog)) return;
 
     if (!store_.ImportFrom(path)) {
-        Notify(S("This file is not a valid CachyInterface profile.",
+        Notify(::S("This file is not a valid CachyInterface profile.",
                  "Этот файл не является профилем CachyInterface."));
         return;
     }
@@ -348,7 +348,7 @@ void App::ImportSettings() {
     SetLanguageFromTag(store_.data.language);
     ApplyAutostart(store_.data.runAtStartup);
     ApplyAll();
-    Notify(S("Settings imported.", "Настройки импортированы."));
+    Notify(::S("Settings imported.", "Настройки импортированы."));
 }
 
 void App::PushToGoogleDrive() {
@@ -364,7 +364,7 @@ void App::PushToGoogleDrive() {
 
     const std::wstring full = std::wstring(tempDirectory) + name;
     if (!store_.ExportTo(full)) {
-        Notify(S("Could not write the profile file.", "Не удалось сохранить файл профиля."));
+        Notify(::S("Could not write the profile file.", "Не удалось сохранить файл профиля."));
         return;
     }
 
@@ -386,7 +386,7 @@ void App::PushToGoogleDrive() {
     }
 
     ShellExecuteW(nullptr, L"open", L"https://drive.google.com/drive/my-drive", nullptr, nullptr, SW_SHOWNORMAL);
-    Notify(S("Profile saved and its path copied. Upload the file in the opened Google Drive tab.",
+    Notify(::S("Profile saved and its path copied. Upload the file in the opened Google Drive tab.",
              "Профиль сохранён, путь скопирован. Загрузите файл в открывшейся вкладке Google Drive."));
 }
 
