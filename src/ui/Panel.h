@@ -2,8 +2,8 @@
 
 #include <windows.h>
 
-#include <gdiplus.h>
 #include <objidl.h>
+#include <gdiplus.h>
 
 #include <string>
 #include <vector>

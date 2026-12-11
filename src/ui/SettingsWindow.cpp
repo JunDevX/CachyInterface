@@ -332,7 +332,6 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hwnd, UINT message, WPARAM wparam,
     }
 
     if (self) {
-        if (self->imguiReady_ && ImGui_ImplWin32_WndProcHandler(hwnd, message, wparam, lparam)) return 1;
         return self->HandleMessage(hwnd, message, wparam, lparam);
     }
     return DefWindowProcW(hwnd, message, wparam, lparam);
