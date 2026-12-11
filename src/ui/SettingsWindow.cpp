@@ -579,6 +579,7 @@ void SettingsWindow::DrawCustomization() {
     App& app = App::Instance();
     Settings& s = app.S();
     bool dirty = false;
+    bool persist = false;
 
     PageHeader(S("Customization", "Кастомизация"),
                S("Panel placement, shape and the start icon. Changes apply instantly.",
@@ -607,6 +608,7 @@ void SettingsWindow::DrawCustomization() {
             ImGui::PushID(label);
             ImGui::SetNextItemWidth(220.0f * sc);
             if (ImGui::SliderInt("##value", value, lo, hi, S("%d px", "%d px"))) dirty = true;
+            if (ImGui::IsItemDeactivatedAfterEdit()) persist = true;
             ImGui::PopID();
         };
 
@@ -618,6 +620,7 @@ void SettingsWindow::DrawCustomization() {
         if (ImGui::Combo("##edge", &edge, S("Bottom\0Top\0Left\0Right\0", "Снизу\0Сверху\0Слева\0Справа\0"))) {
             s.edge = static_cast<PanelEdge>(edge);
             dirty = true;
+            persist = true;
         }
 
         row(S("Start button", "Кнопка запуска"));
@@ -626,6 +629,7 @@ void SettingsWindow::DrawCustomization() {
         if (ImGui::Combo("##startside", &side, S("Left\0Right\0", "Слева\0Справа\0"))) {
             s.startButtonLeading = (side == 0);
             dirty = true;
+            persist = true;
         }
 
         row(S("Application buttons", "Кнопки приложений"));
@@ -635,6 +639,7 @@ void SettingsWindow::DrawCustomization() {
                          S("Left\0Center\0Right\0", "Слева\0По центру\0Справа\0"))) {
             s.contentAlign = static_cast<ContentAlign>(align);
             dirty = true;
+            persist = true;
         }
 
         ImGui::Dummy(ImVec2(0.0f, 8.0f * sc));
@@ -656,6 +661,7 @@ void SettingsWindow::DrawCustomization() {
         if (ImGui::Combo("##iconstyle", &iconStyle, S("Blue\0White\0", "Синий\0Белый\0"))) {
             s.iconStyle = static_cast<IconStyle>(iconStyle);
             dirty = true;
+            persist = true;
         }
         ImGui::SameLine();
         ID3D11ShaderResourceView* preview =
@@ -667,6 +673,7 @@ void SettingsWindow::DrawCustomization() {
         ImGui::Dummy(ImVec2(0.0f, 4.0f * sc));
         if (ImGui::Checkbox(S("Show the clock in the panel", "Показывать часы в панели"), &s.showClock)) {
             dirty = true;
+            persist = true;
         }
 
         ImGui::Dummy(ImVec2(0.0f, 6.0f * sc));
@@ -682,6 +689,7 @@ void SettingsWindow::DrawCustomization() {
     ImGui::PopStyleVar(2);
 
     if (dirty) app.ApplyLive();
+    if (persist) app.SaveNow();
 }
 
 void SettingsWindow::DrawSystem() {

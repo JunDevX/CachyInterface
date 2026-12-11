@@ -159,8 +159,8 @@ void App::Quit() {
 }
 
 void App::ApplyAll() {
-    if (panel_) panel_->Apply(store_.data);
     ApplyNativeTaskbar();
+    if (panel_) panel_->Apply(store_.data);
     UpdateTrayTip();
     store_.Save();
 }
