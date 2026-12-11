@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 #include "core/App.h"
 #include "core/Text.h"
@@ -333,7 +334,8 @@ void StartMenu::Draw(Gdiplus::Graphics& graphics, int width, int height) {
     Gdiplus::Font title(L"Segoe UI", std::max(12.0f, 16.0f * sc), Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
     Gdiplus::SolidBrush textBrush(palette.text);
     if (title.GetLastStatus() == Gdiplus::Ok) {
-        graphics.DrawString(S("Applications", "Приложения"), -1, &title,
+        const std::wstring titleText = ToWide(S("Applications", "Приложения"));
+        graphics.DrawString(titleText.c_str(), -1, &title,
                             Gdiplus::RectF(pad, 8.0f * sc, w - pad * 2.0f, 30.0f * sc), &left, &textBrush);
     }
 
@@ -343,7 +345,7 @@ void StartMenu::Draw(Gdiplus::Graphics& graphics, int width, int height) {
     right.SetLineAlignment(Gdiplus::StringAlignmentCenter);
     if (hint.GetLastStatus() == Gdiplus::Ok) {
         Gdiplus::SolidBrush dimBrush(palette.textDim);
-        graphics.DrawString("Esc", -1, &hint, Gdiplus::RectF(w - pad - 40.0f * sc, 8.0f * sc, 40.0f * sc, 30.0f * sc),
+        graphics.DrawString(L"Esc", -1, &hint, Gdiplus::RectF(w - pad - 40.0f * sc, 8.0f * sc, 40.0f * sc, 30.0f * sc),
                             &right, &dimBrush);
     }
 
@@ -405,8 +407,9 @@ void StartMenu::Draw(Gdiplus::Graphics& graphics, int width, int height) {
 
     if (totalItems == 0) {
         Gdiplus::SolidBrush dimBrush(palette.textDim);
-        graphics.DrawString(S("No applications found", "Приложения не найдены"), -1, &label,
-                            Gdiplus::RectF(pad, gridTop, w - pad * 2.0f, 40.0f * sc), &left, &dimBrush);
+        const std::wstring emptyText = ToWide(S("No applications found", "Приложения не найдены"));
+        graphics.DrawString(emptyText.c_str(), -1, &label, Gdiplus::RectF(pad, gridTop, w - pad * 2.0f, 40.0f * sc),
+                            &left, &dimBrush);
     }
 
     const float buttonHeight = 32.0f * sc;
@@ -425,18 +428,18 @@ void StartMenu::Draw(Gdiplus::Graphics& graphics, int width, int height) {
         hits_.push_back(hit);
     }
 
-    auto drawFooterButton = [&](const Gdiplus::RectF& rect, const char* text) {
+    auto drawFooterButton = [&](const Gdiplus::RectF& rect, const std::wstring& text) {
         FillRoundRect(graphics, rect, 9.0f * sc, Rgba(255, 255, 255, palette.light ? 40 : 18));
         Gdiplus::StringFormat centered;
         centered.SetAlignment(Gdiplus::StringAlignmentCenter);
         centered.SetLineAlignment(Gdiplus::StringAlignmentCenter);
         Gdiplus::SolidBrush brush(palette.text);
         if (label.GetLastStatus() == Gdiplus::Ok) {
-            graphics.DrawString(text, -1, &label, rect, &centered, &brush);
+            graphics.DrawString(text.c_str(), -1, &label, rect, &centered, &brush);
         }
     };
-    drawFooterButton(settingsRect, S("Settings", "Настройки"));
-    drawFooterButton(exitRect, S("Exit", "Выход"));
+    drawFooterButton(settingsRect, ToWide(S("Settings", "Настройки")));
+    drawFooterButton(exitRect, ToWide(S("Exit", "Выход")));
 
     if (maxScroll_ > 0) {
         const float trackX = w - pad * 0.55f;
