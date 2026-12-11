@@ -69,7 +69,20 @@ BOOL CALLBACK HideSecondaryTaskbarProc(HWND hwnd, LPARAM lparam) {
 
 bool SetNativeTaskbarVisible(bool visible) {
     HWND primary = FindWindowW(L"Shell_TrayWnd", nullptr);
-    if (primary) ShowWindow(primary, visible ? SW_SHOW : SW_HIDE);
+    if (primary) {
+        ShowWindow(primary, visible ? SW_SHOW : SW_HIDE);
+        if (!visible) {
+            // Explorer occasionally restores the bar after a shell refresh, so
+            // hide the host window itself as well instead of only its state.
+            SetWindowPos(primary, nullptr, 0, 0, 0, 0,
+                         SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
     EnumWindows(&HideSecondaryTaskbarProc, visible ? 1 : 0);
     return primary != nullptr;
+}
+
+bool IsNativeTaskbarVisible() {
+    HWND primary = FindWindowW(L"Shell_TrayWnd", nullptr);
+    return primary && IsWindowVisible(primary);
 }

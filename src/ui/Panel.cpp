@@ -16,7 +16,8 @@
 namespace {
 
 constexpr UINT_PTR kRefreshTimer = 1;
-constexpr UINT kRefreshIntervalMs = 1500;
+constexpr UINT kRefreshIntervalMs = 1000;
+constexpr UINT kAppBarCallback = WM_APP + 10;
 constexpr size_t kMaxTaskButtons = 16;
 
 // PixelFormat32bppPARGB is exposed as a macro by the Platform SDK, which
@@ -82,9 +83,9 @@ BOOL CALLBACK CollectWindowsProc(HWND hwnd, LPARAM lparam) {
     return TRUE;
 }
 
-Gdiplus::Bitmap* WindowBitmap(HWND window) {
+Gdiplus::Bitmap* LoadWindowBitmap(HWND window) {
     DWORD_PTR big = 0;
-    if (SendMessageTimeoutW(window, WM_GETICON, ICON_BIG, 0, SMTO_ABORTIFHUNG, 80, &big) && big != 0) {
+    if (SendMessageTimeoutW(window, WM_GETICON, ICON_BIG, 0, SMTO_ABORTIFHUNG, 40, &big) && big != 0) {
         Gdiplus::Bitmap* bitmap = Gdiplus::Bitmap::FromHICON(reinterpret_cast<HICON>(big));
         if (bitmap && bitmap->GetLastStatus() == Gdiplus::Ok) return bitmap;
         delete bitmap;
@@ -158,6 +159,9 @@ void Panel::Destroy() {
         DestroyWindow(hwnd_);
         hwnd_ = nullptr;
     }
+
+    for (auto& entry : icons_) delete entry.second;
+    icons_.clear();
     ReleaseIcons();
 }
 
@@ -182,7 +186,7 @@ void Panel::ReleaseIcons() {
     }
 }
 
-void Panel::RefreshItems() {
+bool Panel::RefreshItems() {
     EnumContext ctx;
     ctx.processId = GetCurrentProcessId();
     EnumWindows(&CollectWindowsProc, reinterpret_cast<LPARAM>(&ctx));
@@ -198,7 +202,32 @@ void Panel::RefreshItems() {
         if (std::find(ordered.begin(), ordered.end(), window) == ordered.end()) ordered.push_back(window);
     }
     if (ordered.size() > kMaxTaskButtons) ordered.resize(kMaxTaskButtons);
+
+    const bool changed = (ordered != windows_);
     windows_ = std::move(ordered);
+    PruneIconCache();
+    return changed;
+}
+
+Gdiplus::Bitmap* Panel::IconFor(HWND window) {
+    const auto it = icons_.find(window);
+    if (it != icons_.end()) return it->second;
+
+    Gdiplus::Bitmap* bitmap = LoadWindowBitmap(window);
+    icons_.emplace(window, bitmap);
+    return bitmap;
+}
+
+void Panel::PruneIconCache() {
+    for (auto it = icons_.begin(); it != icons_.end();) {
+        const bool alive = IsWindow(it->first) && std::find(windows_.begin(), windows_.end(), it->first) != windows_.end();
+        if (!alive) {
+            delete it->second;
+            it = icons_.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 void Panel::Apply(const Settings& settings) {
@@ -215,17 +244,35 @@ void Panel::Apply(const Settings& settings) {
             SHAppBarMessage(ABM_REMOVE, &abd);
             appbarRegistered_ = false;
         }
+        hasRequest_ = false;
         ShowWindow(hwnd_, SW_HIDE);
         visible_ = false;
-        positioned_ = false;
         return;
     }
 
+    const bool wasVisible = visible_;
     RefreshItems();
     Position();
+
     visible_ = true;
-    ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+    if (!wasVisible) {
+        ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+    }
     Paint();
+}
+
+void Panel::InvalidatePosition() { hasRequest_ = false; }
+
+void Panel::Tick() {
+    const bool changed = RefreshItems();
+
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    const int minute = now.wHour * 60 + now.wMinute;
+    const bool minuteChanged = (minute != lastMinute_);
+    if (minuteChanged) lastMinute_ = minute;
+
+    if (changed || minuteChanged) Paint();
 }
 
 void Panel::Position() {
@@ -235,46 +282,69 @@ void Panel::Position() {
     MONITORINFO info{};
     info.cbSize = sizeof(info);
     if (!GetMonitorInfoW(monitor, &info)) return;
-    RECT work = info.rcWork;
+
+    // The requested rectangle is derived from the full monitor bounds. Using the
+    // work area here made every pass shrink it again, which looped through
+    // WM_SETTINGCHANGE and made Explorer re-lay out the desktop continuously.
+    const RECT& screen = info.rcMonitor;
 
     const int inset = static_cast<int>(std::lround(settings_.edgeInset * scale_));
     const int thickness = static_cast<int>(std::lround(settings_.thickness * scale_));
     const int reserve = thickness + inset * 2;
 
-    RECT bar = work;
+    RECT bar = screen;
     UINT edge = ABE_BOTTOM;
     switch (settings_.edge) {
         case PanelEdge::Top:
             edge = ABE_TOP;
-            bar.bottom = work.top + reserve;
+            bar.bottom = screen.top + reserve;
             break;
         case PanelEdge::Left:
             edge = ABE_LEFT;
-            bar.right = work.left + reserve;
+            bar.right = screen.left + reserve;
             break;
         case PanelEdge::Right:
             edge = ABE_RIGHT;
-            bar.left = work.right - reserve;
+            bar.left = screen.right - reserve;
             break;
         case PanelEdge::Bottom:
         default:
             edge = ABE_BOTTOM;
-            bar.top = work.bottom - reserve;
+            bar.top = screen.bottom - reserve;
             break;
     }
+
+    if (appbarRegistered_ && hasRequest_ && lastEdge_ == edge && EqualRect(&lastRequest_, &bar)) return;
 
     APPBARDATA abd{};
     abd.cbSize = sizeof(abd);
     abd.hWnd = hwnd_;
-    abd.uEdge = edge;
-
-    if (appbarRegistered_ && positioned_ && lastEdge_ == edge && EqualRect(&lastBar_, &bar)) return;
+    abd.uCallbackMessage = kAppBarCallback;
 
     if (!appbarRegistered_) {
         SHAppBarMessage(ABM_NEW, &abd);
         appbarRegistered_ = true;
     }
+
+    abd.uEdge = edge;
     abd.rc = bar;
+    SHAppBarMessage(ABM_QUERYPOS, &abd);
+
+    switch (edge) {
+        case ABE_TOP:
+            abd.rc.bottom = abd.rc.top + reserve;
+            break;
+        case ABE_LEFT:
+            abd.rc.right = abd.rc.left + reserve;
+            break;
+        case ABE_RIGHT:
+            abd.rc.left = abd.rc.right - reserve;
+            break;
+        default:
+            abd.rc.top = abd.rc.bottom - reserve;
+            break;
+    }
+
     SHAppBarMessage(ABM_SETPOS, &abd);
 
     RECT target = abd.rc;
@@ -283,9 +353,9 @@ void Panel::Position() {
     SetWindowPos(hwnd_, HWND_TOPMOST, target.left, target.top, target.right - target.left,
                  target.bottom - target.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
 
-    lastBar_ = bar;
+    lastRequest_ = bar;
     lastEdge_ = edge;
-    positioned_ = true;
+    hasRequest_ = true;
 }
 
 void Panel::Paint() {
@@ -324,8 +394,7 @@ void Panel::Paint() {
     HGDIOBJ previous = SelectObject(memory, dib);
 
     {
-        Gdiplus::Bitmap canvas(width, height, width * 4, kFormatPremultipliedArgb,
-                              static_cast<BYTE*>(bits));
+        Gdiplus::Bitmap canvas(width, height, width * 4, kFormatPremultipliedArgb, static_cast<BYTE*>(bits));
         if (canvas.GetLastStatus() == Gdiplus::Ok) {
             Gdiplus::Graphics graphics(&canvas);
             graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
@@ -366,7 +435,7 @@ void Panel::Draw(Gdiplus::Graphics& graphics, int width, int height) {
     Gdiplus::GraphicsPath panelPath;
     AddRoundRect(panelPath, panelRect, radius);
 
-    Gdiplus::SolidBrush background(Rgba(22, 25, 31, 244));
+    Gdiplus::SolidBrush background(Rgba(21, 24, 30, 250));
     graphics.FillPath(&background, &panelPath);
 
     Gdiplus::Pen border(Rgba(255, 255, 255, 26), 1.0f);
@@ -474,13 +543,12 @@ void Panel::Draw(Gdiplus::Graphics& graphics, int width, int height) {
             FillRoundRect(graphics, hit.rect, 10.0f * sc, Rgba(255, 255, 255, 18));
         }
 
-        Gdiplus::Bitmap* bitmap = WindowBitmap(hit.window);
+        Gdiplus::Bitmap* bitmap = IconFor(hit.window);
         if (bitmap) {
             const float side = std::min(22.0f * sc, hit.rect.Width - 12.0f * sc);
             const Gdiplus::RectF box(hit.rect.X + (hit.rect.Width - side) * 0.5f,
                                      hit.rect.Y + (hit.rect.Height - side) * 0.5f, side, side);
             graphics.DrawImage(bitmap, box);
-            delete bitmap;
         }
 
         if (active) {
@@ -560,11 +628,15 @@ LRESULT Panel::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
     switch (message) {
         case WM_TIMER:
             if (wparam == kRefreshTimer) {
-                RefreshItems();
-                Paint();
+                Tick();
                 return 0;
             }
             break;
+
+        case kAppBarCallback:
+            // ABN_POSCHANGED and friends: the panel keeps its own place, so the
+            // notification is intentionally ignored to stay out of layout loops.
+            return 0;
 
         case WM_PAINT: {
             PAINTSTRUCT ps{};
@@ -630,16 +702,12 @@ LRESULT Panel::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
         }
 
         case WM_DPICHANGED:
-            positioned_ = false;
+            hasRequest_ = false;
             Apply(settings_);
             return 0;
 
         case WM_DISPLAYCHANGE:
-            positioned_ = false;
-            Apply(settings_);
-            return 0;
-
-        case WM_SETTINGCHANGE:
+            hasRequest_ = false;
             Apply(settings_);
             return 0;
 

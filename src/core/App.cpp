@@ -71,6 +71,7 @@ bool App::Initialize(HINSTANCE instance) {
 
     host_ = CreateWindowExW(0, kHostClass, L"CachyInterface", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, this);
     if (!host_) return false;
+    SetTimer(host_, 1, 2000, nullptr);
 
     settings_ = std::make_unique<SettingsWindow>();
     settingsReady_ = settings_->Create(instance);
@@ -172,13 +173,22 @@ void App::ApplyLive() {
 void App::SaveNow() { store_.Save(); }
 
 void App::ApplyNativeTaskbar() {
+    bool changed = false;
     if (store_.data.hideNativeTaskbar) {
-        SetNativeTaskbarVisible(false);
-        taskbarHidden_ = true;
+        if (!taskbarHidden_) {
+            SetNativeTaskbarVisible(false);
+            taskbarHidden_ = true;
+            changed = true;
+        }
     } else if (taskbarHidden_) {
         SetNativeTaskbarVisible(true);
         taskbarHidden_ = false;
+        changed = true;
     }
+
+    // Hiding the taskbar changes the work area, so the panel has to re-ask the
+    // shell for its strip instead of keeping the previous allocation.
+    if (changed && panel_) panel_->InvalidatePosition();
 }
 
 void App::SetLanguage(const std::string& tag) {
@@ -203,6 +213,7 @@ void App::SetPanelEnabled(bool enabled) {
 void App::SetHideNativeTaskbar(bool hidden) {
     store_.data.hideNativeTaskbar = hidden;
     ApplyNativeTaskbar();
+    ApplyLive();
     store_.Save();
 }
 
@@ -428,9 +439,25 @@ LRESULT App::HandleHostMessage(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
         return 0;
     }
 
+    if (message == WM_TIMER && wparam == 1) {
+        // Keep the native taskbar hidden if Explorer brings it back after a
+        // refresh, without touching it on every tick.
+        if (store_.data.hideNativeTaskbar && IsNativeTaskbarVisible()) {
+            SetNativeTaskbarVisible(false);
+            if (panel_) panel_->InvalidatePosition();
+            ApplyLive();
+        }
+        return 0;
+    }
+
     if (taskbarCreatedMessage_ != 0 && message == taskbarCreatedMessage_) {
         trayAdded_ = false;
         AddTrayIcon();
+        if (store_.data.hideNativeTaskbar) {
+            SetNativeTaskbarVisible(false);
+            if (panel_) panel_->InvalidatePosition();
+            ApplyLive();
+        }
         return 0;
     }
 

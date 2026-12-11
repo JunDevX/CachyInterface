@@ -5,7 +5,7 @@
 #include <objidl.h>
 #include <gdiplus.h>
 
-#include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "core/Settings.h"
@@ -16,7 +16,7 @@ public:
     void Destroy();
 
     void Apply(const Settings& settings);
-    void RefreshItems();
+    void InvalidatePosition();
 
     HWND Hwnd() const { return hwnd_; }
     bool IsVisible() const { return visible_; }
@@ -33,14 +33,20 @@ private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
     LRESULT HandleMessage(UINT message, WPARAM wparam, LPARAM lparam);
 
+    void Tick();
+    bool RefreshItems();
     void Position();
     void Paint();
     void Draw(Gdiplus::Graphics& graphics, int width, int height);
 
     int HitTest(int x, int y) const;
     void ActivateWindow(HWND window) const;
+
     bool LoadIcons();
     void ReleaseIcons();
+
+    Gdiplus::Bitmap* IconFor(HWND window);
+    void PruneIconCache();
 
     HWND hwnd_ = nullptr;
     HINSTANCE instance_ = nullptr;
@@ -49,11 +55,13 @@ private:
     bool visible_ = false;
     float scale_ = 1.0f;
 
-    RECT lastBar_{};
+    RECT lastRequest_{};
     UINT lastEdge_ = 0;
-    bool positioned_ = false;
+    bool hasRequest_ = false;
+    int lastMinute_ = -1;
 
     std::vector<HWND> windows_;
+    std::unordered_map<HWND, Gdiplus::Bitmap*> icons_;
     std::vector<Hit> hits_;
     int hover_ = -1;
     bool trackingLeave_ = false;
