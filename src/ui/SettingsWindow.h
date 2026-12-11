@@ -46,6 +46,7 @@ private:
     void NavItem(const char* label, int index);
     void PageHeader(const char* title, const char* subtitle);
     void InfoRow(const char* label, const char* value);
+    bool ToggleRow(const char* label, bool* value, float column);
     void LinkText(const char* label, const char* url);
     void DrawWarningIcon(ImDrawList* drawList, float x, float y);
 
@@ -67,5 +68,7 @@ private:
     bool imguiReady_ = false;
     bool visible_ = false;
     int section_ = 0;
+    int lastSection_ = 0;
+    float pageFade_ = 1.0f;
     float scale_ = 1.0f;
 };

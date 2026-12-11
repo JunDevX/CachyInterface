@@ -4,6 +4,7 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 
 #include "imgui.h"
@@ -14,6 +15,10 @@
 #include "core/Text.h"
 #include "resource.h"
 #include "ui/TextureLoader.h"
+
+// ImGui 1.90 keeps the Win32 message handler out of the public header, but the
+// backend still expects the application to feed window messages into it.
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
 
 namespace {
 
@@ -343,6 +348,9 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hwnd, UINT message, WPARAM wparam,
     }
 
     if (self) {
+        if (self->imguiReady_) {
+            ImGui_ImplWin32_WndProcHandler(hwnd, message, wparam, lparam);
+        }
         return self->HandleMessage(hwnd, message, wparam, lparam);
     }
     return DefWindowProcW(hwnd, message, wparam, lparam);
@@ -390,6 +398,12 @@ void SettingsWindow::BuildUi() {
     const float sc = scale_;
     const ImGuiIO& io = ImGui::GetIO();
 
+    if (section_ != lastSection_) {
+        lastSection_ = section_;
+        pageFade_ = 0.0f;
+    }
+    pageFade_ = std::min(1.0f, pageFade_ + io.DeltaTime * 7.0f);
+
     ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
     ImGui::SetNextWindowSize(io.DisplaySize);
     ImGui::Begin("##root", nullptr,
@@ -410,10 +424,11 @@ void SettingsWindow::BuildUi() {
     ImGui::SameLine(0.0f, 0.0f);
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(contentPadding, 28.0f * sc));
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, pageFade_);
     ImGui::BeginChild("##content", ImVec2(0, 0), false);
     DrawPage();
     ImGui::EndChild();
-    ImGui::PopStyleVar();
+    ImGui::PopStyleVar(2);
 
     ImGui::End();
 
@@ -422,14 +437,73 @@ void SettingsWindow::BuildUi() {
 
 void SettingsWindow::NavItem(const char* label, int index) {
     const bool selected = (section_ == index);
+    const float sc = scale_;
 
+    const ImVec2 position = ImGui::GetCursorScreenPos();
+    const float width = ImGui::GetContentRegionAvail().x;
+    const float height = 38.0f * sc;
+    const ImVec2 maximum(position.x + width, position.y + height);
+
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const bool hovered = ImGui::IsMouseHoveringRect(position, maximum);
+
+    if (selected) {
+        draw->AddRectFilled(position, maximum, ImGui::GetColorU32(ImVec4(0.184f, 0.831f, 0.706f, 0.14f)), 9.0f * sc);
+        draw->AddRectFilled(position, ImVec2(position.x + 3.0f * sc, maximum.y), ImGui::GetColorU32(kAccent),
+                            1.5f * sc);
+    } else if (hovered) {
+        draw->AddRectFilled(position, maximum, ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, 0.05f)), 9.0f * sc);
+    }
+
+    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
     ImGui::PushStyleColor(ImGuiCol_Text, selected ? kAccent : ImVec4(0.78f, 0.82f, 0.86f, 1.0f));
-    if (selected) ImGui::PushStyleColor(ImGuiCol_Header, kAccentSoft);
-    if (ImGui::Selectable(label, selected, ImGuiSelectableFlags_None, ImVec2(0.0f, 38.0f * scale_))) {
+    if (ImGui::Selectable(label, selected, ImGuiSelectableFlags_None, ImVec2(width, height))) {
         section_ = index;
     }
-    if (selected) ImGui::PopStyleColor();
-    ImGui::PopStyleColor();
+    ImGui::PopStyleColor(4);
+}
+
+bool SettingsWindow::ToggleRow(const char* label, bool* value, float column) {
+    const float sc = scale_;
+    ImGui::PushID(label);
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(label);
+    ImGui::SameLine(column);
+
+    const float height = 22.0f * sc;
+    const float width = 42.0f * sc;
+
+    bool changed = false;
+    if (ImGui::InvisibleButton("##toggle", ImVec2(width, height))) {
+        *value = !*value;
+        changed = true;
+    }
+    const bool hovered = ImGui::IsItemHovered();
+
+    const ImGuiID id = ImGui::GetItemID();
+    ImGuiStorage* storage = ImGui::GetStateStorage();
+    float knob = storage->GetFloat(id, *value ? 1.0f : 0.0f);
+    const float target = *value ? 1.0f : 0.0f;
+    knob += (target - knob) * std::min(1.0f, ImGui::GetIO().DeltaTime * 16.0f);
+    if (std::fabs(target - knob) < 0.002f) knob = target;
+    storage->SetFloat(id, knob);
+
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const ImVec2 minimum = ImGui::GetItemRectMin();
+    const ImVec2 maximum = ImGui::GetItemRectMax();
+    const ImU32 track = ImGui::GetColorU32(ImLerp(ImVec4(0.22f, 0.26f, 0.31f, 1.0f), kAccent, knob));
+    draw->AddRectFilled(minimum, maximum, track, height * 0.5f);
+
+    const float radius = height * 0.5f - 2.0f * sc;
+    const float centerX = minimum.x + height * 0.5f + knob * (width - height);
+    draw->AddCircleFilled(ImVec2(centerX, (minimum.y + maximum.y) * 0.5f), radius, IM_COL32(255, 255, 255, 240));
+    if (hovered) draw->AddRect(minimum, maximum, IM_COL32(255, 255, 255, 40), height * 0.5f);
+
+    ImGui::PopID();
+    return changed;
 }
 
 void SettingsWindow::DrawSidebar() {
@@ -711,22 +785,22 @@ void SettingsWindow::DrawCustomization() {
         sliderFmt(S("Background opacity", "Прозрачность фона"), &s.opacity, 40, 100, S("%d %%", "%d %%"));
         slider(S("Spacing between icons", "Расстояние между значками"), &s.appSpacing, 0, 24);
 
-        if (ImGui::Checkbox(S("Show the panel border", "Показывать рамку панели"), &s.showBorder)) {
+        if (ToggleRow(S("Show the panel border", "Показывать рамку панели"), &s.showBorder, labelColumn)) {
             dirty = true;
             persist = true;
         }
 
         ImGui::Dummy(ImVec2(0.0f, 4.0f * sc));
-        if (ImGui::Checkbox(S("Show the clock in the panel", "Показывать часы в панели"), &s.showClock)) {
+        if (ToggleRow(S("Show the clock in the panel", "Показывать часы в панели"), &s.showClock, labelColumn)) {
             dirty = true;
             persist = true;
         }
-        if (ImGui::Checkbox(S("Show the date under the clock", "Показывать дату под часами"), &s.showDate)) {
+        if (ToggleRow(S("Show the date under the clock", "Показывать дату под часами"), &s.showDate, labelColumn)) {
             dirty = true;
             persist = true;
         }
-        if (ImGui::Checkbox(S("Show the desktop button", "Кнопка «Показать рабочий стол»"),
-                            &s.showDesktopButton)) {
+        if (ToggleRow(S("Show the desktop button", "Кнопка «Показать рабочий стол»"), &s.showDesktopButton,
+                      labelColumn)) {
             dirty = true;
             persist = true;
         }
