@@ -1,0 +1,11 @@
+build/
+out/
+dist/
+.vs/
+.vscode/
+.idea/
+CMakeUserPresets.json
+*.user
+*.suo
+*.zip
+.gigatool/
