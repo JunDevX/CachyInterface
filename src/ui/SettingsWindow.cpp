@@ -628,13 +628,16 @@ void SettingsWindow::DrawCustomization() {
             ImGui::PopStyleColor();
             ImGui::Dummy(ImVec2(0.0f, 2.0f * sc));
         };
-        auto slider = [&](const char* label, int* value, int lo, int hi) {
+        auto sliderFmt = [&](const char* label, int* value, int lo, int hi, const char* format) {
             row(label);
             ImGui::PushID(label);
             ImGui::SetNextItemWidth(controlWidth);
-            if (ImGui::SliderInt("##value", value, lo, hi, S("%d px", "%d px"))) dirty = true;
+            if (ImGui::SliderInt("##value", value, lo, hi, format)) dirty = true;
             if (ImGui::IsItemDeactivatedAfterEdit()) persist = true;
             ImGui::PopID();
+        };
+        auto slider = [&](const char* label, int* value, int lo, int hi) {
+            sliderFmt(label, value, lo, hi, S("%d px", "%d px"));
         };
 
         section(S("LAYOUT", "РАСПОЛОЖЕНИЕ"));
@@ -695,8 +698,35 @@ void SettingsWindow::DrawCustomization() {
 
         slider(S("Icon size", "Размер значка"), &s.iconSize, 16, 48);
 
+        row(S("Panel theme", "Тема панели"));
+        int theme = static_cast<int>(s.theme);
+        ImGui::SetNextItemWidth(controlWidth);
+        if (ImGui::Combo("##theme", &theme,
+                         S("Dark\0Cachy blue\0Midnight\0Frost\0", "Тёмная\0Cachy синяя\0Полночь\0Морозная\0"))) {
+            s.theme = static_cast<PanelTheme>(theme);
+            dirty = true;
+            persist = true;
+        }
+
+        sliderFmt(S("Background opacity", "Прозрачность фона"), &s.opacity, 40, 100, S("%d %%", "%d %%"));
+        slider(S("Spacing between icons", "Расстояние между значками"), &s.appSpacing, 0, 24);
+
+        if (ImGui::Checkbox(S("Show the panel border", "Показывать рамку панели"), &s.showBorder)) {
+            dirty = true;
+            persist = true;
+        }
+
         ImGui::Dummy(ImVec2(0.0f, 4.0f * sc));
         if (ImGui::Checkbox(S("Show the clock in the panel", "Показывать часы в панели"), &s.showClock)) {
+            dirty = true;
+            persist = true;
+        }
+        if (ImGui::Checkbox(S("Show the date under the clock", "Показывать дату под часами"), &s.showDate)) {
+            dirty = true;
+            persist = true;
+        }
+        if (ImGui::Checkbox(S("Show the desktop button", "Кнопка «Показать рабочий стол»"),
+                            &s.showDesktopButton)) {
             dirty = true;
             persist = true;
         }

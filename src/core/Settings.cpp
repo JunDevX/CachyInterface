@@ -30,7 +30,13 @@ json ToJson(const Settings& s) {
     j["startButtonLeading"] = s.startButtonLeading;
     j["iconStyle"] = static_cast<int>(s.iconStyle);
     j["iconSize"] = s.iconSize;
+    j["appSpacing"] = s.appSpacing;
+    j["theme"] = static_cast<int>(s.theme);
+    j["opacity"] = s.opacity;
+    j["showBorder"] = s.showBorder;
     j["showClock"] = s.showClock;
+    j["showDate"] = s.showDate;
+    j["showDesktopButton"] = s.showDesktopButton;
     j["hideNativeTaskbar"] = s.hideNativeTaskbar;
     j["panelEnabled"] = s.panelEnabled;
     j["runAtStartup"] = s.runAtStartup;
@@ -49,7 +55,13 @@ void FromJson(const json& j, Settings& s) {
     s.startButtonLeading = j.value("startButtonLeading", true);
     s.iconStyle = static_cast<IconStyle>(ClampInt(j.value("iconStyle", 0), 0, 1));
     s.iconSize = ClampInt(j.value("iconSize", 26), 16, 48);
+    s.appSpacing = ClampInt(j.value("appSpacing", 6), 0, 24);
+    s.theme = static_cast<PanelTheme>(ClampInt(j.value("theme", 0), 0, 3));
+    s.opacity = ClampInt(j.value("opacity", 96), 40, 100);
+    s.showBorder = j.value("showBorder", true);
     s.showClock = j.value("showClock", true);
+    s.showDate = j.value("showDate", true);
+    s.showDesktopButton = j.value("showDesktopButton", true);
     s.hideNativeTaskbar = j.value("hideNativeTaskbar", false);
     s.panelEnabled = j.value("panelEnabled", true);
     s.runAtStartup = j.value("runAtStartup", false);

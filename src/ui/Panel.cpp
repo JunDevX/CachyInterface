@@ -26,6 +26,49 @@ constexpr Gdiplus::PixelFormat kFormatPremultipliedArgb = static_cast<Gdiplus::P
 
 Gdiplus::Color Rgba(BYTE r, BYTE g, BYTE b, BYTE a = 255) { return Gdiplus::Color(a, r, g, b); }
 
+struct PanelPalette {
+    Gdiplus::Color background;
+    Gdiplus::Color border;
+    Gdiplus::Color accent;
+    Gdiplus::Color text;
+    Gdiplus::Color textDim;
+    bool light = false;
+};
+
+PanelPalette PaletteFor(PanelTheme theme) {
+    switch (theme) {
+        case PanelTheme::Cachy:
+            return {Rgba(11, 26, 39), Rgba(90, 190, 255, 60), Rgba(90, 190, 255), Rgba(236, 245, 250),
+                    Rgba(236, 245, 250, 155), false};
+        case PanelTheme::Midnight:
+            return {Rgba(13, 14, 22), Rgba(150, 160, 255, 50), Rgba(150, 160, 255), Rgba(232, 234, 245),
+                    Rgba(232, 234, 245, 155), false};
+        case PanelTheme::Frost:
+            return {Rgba(243, 246, 249), Rgba(20, 26, 34, 40), Rgba(13, 118, 110), Rgba(24, 30, 38),
+                    Rgba(24, 30, 38, 150), true};
+        case PanelTheme::Graphite:
+        default:
+            return {Rgba(26, 28, 33), Rgba(255, 255, 255, 30), Rgba(47, 212, 180), Rgba(236, 241, 246),
+                    Rgba(236, 241, 246, 150), false};
+    }
+}
+
+void DrawShowDesktopIcon(Gdiplus::Graphics& graphics, const Gdiplus::RectF& rect, const Gdiplus::Color& color,
+                         float scale) {
+    const float width = rect.Width * 0.44f;
+    const float height = width * 0.76f;
+    const Gdiplus::RectF box(rect.X + (rect.Width - width) * 0.5f, rect.Y + (rect.Height - height) * 0.5f, width,
+                             height);
+
+    Gdiplus::Pen pen(color, std::max(1.0f, 1.2f * scale));
+    graphics.DrawRectangle(&pen, box);
+
+    Gdiplus::SolidBrush brush(color);
+    const float barWidth = std::max(1.5f, 2.0f * scale);
+    graphics.FillRectangle(&brush, box.X + box.Width - barWidth - 3.0f * scale, box.Y + 3.0f * scale, barWidth,
+                           box.Height - 6.0f * scale);
+}
+
 void AddRoundRect(Gdiplus::GraphicsPath& path, const Gdiplus::RectF& rect, float radius) {
     const float maxRadius = std::min(rect.Width, rect.Height) * 0.5f;
     const float r = std::max(0.0f, std::min(radius, maxRadius));
@@ -428,6 +471,7 @@ void Panel::Paint() {
 
 void Panel::Draw(Gdiplus::Graphics& graphics, int width, int height) {
     const Settings& s = settings_;
+    const PanelPalette palette = PaletteFor(s.theme);
     const bool horizontal = (s.edge == PanelEdge::Bottom || s.edge == PanelEdge::Top);
     const float sc = scale_;
 
@@ -440,13 +484,18 @@ void Panel::Draw(Gdiplus::Graphics& graphics, int width, int height) {
     Gdiplus::GraphicsPath panelPath;
     AddRoundRect(panelPath, panelRect, radius);
 
-    Gdiplus::SolidBrush background(Rgba(21, 24, 30, 250));
+    const BYTE alpha = static_cast<BYTE>(std::lround(s.opacity * 2.55f));
+    Gdiplus::SolidBrush background(Gdiplus::Color(alpha, palette.background.GetRed(), palette.background.GetGreen(),
+                                                  palette.background.GetBlue()));
     graphics.FillPath(&background, &panelPath);
 
-    Gdiplus::Pen border(Rgba(255, 255, 255, 26), 1.0f);
-    graphics.DrawPath(&border, &panelPath);
+    if (s.showBorder) {
+        Gdiplus::Pen border(palette.border, 1.0f);
+        graphics.DrawPath(&border, &panelPath);
+    }
 
-    Gdiplus::Pen accent(Rgba(47, 212, 180, 110), 1.2f);
+    Gdiplus::Pen accent(Gdiplus::Color(110, palette.accent.GetRed(), palette.accent.GetGreen(),
+                                       palette.accent.GetBlue()), 1.2f);
     if (s.edge == PanelEdge::Bottom) {
         graphics.DrawLine(&accent, panelRect.X + radius + 8.0f, panelRect.Y + 0.6f,
                           panelRect.X + panelRect.Width - radius - 8.0f, panelRect.Y + 0.6f);
@@ -463,18 +512,30 @@ void Panel::Draw(Gdiplus::Graphics& graphics, int width, int height) {
 
     const float pad = static_cast<float>(s.contentPadding) * sc;
     const float crossSize = std::max(24.0f, (horizontal ? panelRect.Height : panelRect.Width) - pad * 2.0f);
-    const float gap = std::max(2.0f, 5.0f * sc);
-    const float clockWidth = (horizontal && s.showClock) ? 62.0f * sc : 0.0f;
+    const float gap = std::max(1.0f, static_cast<float>(s.appSpacing) * sc);
 
     const float alongStart = (horizontal ? panelRect.X : panelRect.Y) + pad;
     const float alongEnd = (horizontal ? panelRect.X + panelRect.Width : panelRect.Y + panelRect.Height) - pad;
-    const float usableEnd = alongEnd - clockWidth;
     const float crossStart = (horizontal ? panelRect.Y : panelRect.X) + pad;
 
     auto makeRect = [&](float along) {
         if (horizontal) return Gdiplus::RectF(along, crossStart, crossSize, crossSize);
         return Gdiplus::RectF(crossStart, along, crossSize, crossSize);
     };
+
+    const float clockWidth = (horizontal && s.showClock) ? (s.showDate ? 96.0f * sc : 62.0f * sc) : 0.0f;
+    const bool showDesktop = s.showDesktopButton;
+    const float rightCluster = (showDesktop ? crossSize + gap : 0.0f) + (clockWidth > 0.0f ? clockWidth + gap : 0.0f);
+    const float separatorSpace = (rightCluster > 0.0f) ? 9.0f * sc : 0.0f;
+
+    Gdiplus::RectF desktopRect;
+    if (showDesktop) desktopRect = makeRect(alongEnd - crossSize);
+
+    float clockStart = alongEnd - clockWidth;
+    if (showDesktop) clockStart -= crossSize + gap;
+
+    const float usableEnd = alongEnd - rightCluster - separatorSpace;
+    const float separatorPos = usableEnd + separatorSpace * 0.5f;
 
     hits_.clear();
 
@@ -520,18 +581,34 @@ void Panel::Draw(Gdiplus::Graphics& graphics, int width, int height) {
         cursor += crossSize + gap;
     }
 
+    if (showDesktop) {
+        Hit hit;
+        hit.rect = desktopRect;
+        hit.kind = HitKind::Desktop;
+        hit.window = nullptr;
+        hits_.push_back(hit);
+    }
+
     HWND foreground = GetForegroundWindow();
     Gdiplus::Image* startIcon = (s.iconStyle == IconStyle::White) ? iconWhite_ : iconBlue_;
     if (!startIcon) startIcon = iconBlue_ ? iconBlue_ : iconWhite_;
 
     graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
 
+    const Gdiplus::Color hoverFill = palette.light ? Rgba(18, 24, 32, 26) : Rgba(255, 255, 255, 18);
+    const Gdiplus::Color startHover(70, palette.accent.GetRed(), palette.accent.GetGreen(),
+                                    palette.accent.GetBlue());
+    const Gdiplus::Color activeFill(64, palette.accent.GetRed(), palette.accent.GetGreen(),
+                                    palette.accent.GetBlue());
+    const Gdiplus::Color markerColor(235, palette.accent.GetRed(), palette.accent.GetGreen(),
+                                     palette.accent.GetBlue());
+
     for (size_t i = 0; i < hits_.size(); ++i) {
         const Hit& hit = hits_[i];
         const bool hovered = (static_cast<int>(i) == hover_);
 
         if (hit.kind == HitKind::Start) {
-            if (hovered) FillRoundRect(graphics, hit.rect, 10.0f * sc, Rgba(47, 212, 180, 70));
+            if (hovered) FillRoundRect(graphics, hit.rect, 10.0f * sc, startHover);
             if (startIcon) {
                 const float side = std::min(static_cast<float>(s.iconSize) * sc, hit.rect.Width - 8.0f * sc);
                 const Gdiplus::RectF box(hit.rect.X + (hit.rect.Width - side) * 0.5f,
@@ -541,11 +618,17 @@ void Panel::Draw(Gdiplus::Graphics& graphics, int width, int height) {
             continue;
         }
 
+        if (hit.kind == HitKind::Desktop) {
+            if (hovered) FillRoundRect(graphics, hit.rect, 9.0f * sc, hoverFill);
+            DrawShowDesktopIcon(graphics, hit.rect, palette.textDim, sc);
+            continue;
+        }
+
         const bool active = (hit.window == foreground);
         if (active) {
-            FillRoundRect(graphics, hit.rect, 10.0f * sc, Rgba(47, 212, 180, 64));
+            FillRoundRect(graphics, hit.rect, 10.0f * sc, activeFill);
         } else if (hovered) {
-            FillRoundRect(graphics, hit.rect, 10.0f * sc, Rgba(255, 255, 255, 18));
+            FillRoundRect(graphics, hit.rect, 10.0f * sc, hoverFill);
         }
 
         Gdiplus::Bitmap* bitmap = IconFor(hit.window);
@@ -560,29 +643,60 @@ void Panel::Draw(Gdiplus::Graphics& graphics, int width, int height) {
             if (horizontal) {
                 const Gdiplus::RectF marker(hit.rect.X + hit.rect.Width * 0.28f, hit.rect.Y + hit.rect.Height - 3.0f,
                                             hit.rect.Width * 0.44f, 2.0f);
-                FillRoundRect(graphics, marker, 1.0f, Rgba(47, 212, 180, 235));
+                FillRoundRect(graphics, marker, 1.0f, markerColor);
             } else {
                 const Gdiplus::RectF marker(hit.rect.X + 1.0f, hit.rect.Y + hit.rect.Height * 0.28f, 2.0f,
                                             hit.rect.Height * 0.44f);
-                FillRoundRect(graphics, marker, 1.0f, Rgba(47, 212, 180, 235));
+                FillRoundRect(graphics, marker, 1.0f, markerColor);
             }
         }
+    }
+
+    if (horizontal && separatorSpace > 0.0f) {
+        Gdiplus::Pen divider(palette.border, 1.0f);
+        graphics.DrawLine(&divider, separatorPos, panelRect.Y + pad * 1.15f, separatorPos,
+                          panelRect.Y + panelRect.Height - pad * 1.15f);
     }
 
     if (horizontal && s.showClock && clockWidth > 0.0f) {
         SYSTEMTIME now{};
         GetLocalTime(&now);
-        wchar_t text[16] = {};
-        swprintf_s(text, L"%02d:%02d", now.wHour, now.wMinute);
+        wchar_t timeText[16] = {};
+        swprintf_s(timeText, L"%02d:%02d", now.wHour, now.wMinute);
 
-        Gdiplus::Font font(L"Segoe UI", std::max(9.0f, 13.0f * sc), Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
-        if (font.GetLastStatus() == Gdiplus::Ok) {
-            Gdiplus::StringFormat format;
-            format.SetAlignment(Gdiplus::StringAlignmentFar);
-            format.SetLineAlignment(Gdiplus::StringAlignmentCenter);
-            Gdiplus::SolidBrush brush(Rgba(236, 241, 246, 235));
-            const Gdiplus::RectF clockRect(alongEnd - clockWidth, panelRect.Y, clockWidth, panelRect.Height);
-            graphics.DrawString(text, -1, &font, clockRect, &format, &brush);
+        Gdiplus::StringFormat format;
+        format.SetAlignment(Gdiplus::StringAlignmentFar);
+        format.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+
+        if (s.showDate) {
+            wchar_t dateText[64] = {};
+            GetDateFormatW(LOCALE_USER_DEFAULT, DATE_SHORTDATE, &now, nullptr, dateText, 64);
+
+            Gdiplus::Font timeFont(L"Segoe UI", std::max(11.0f, 14.0f * sc), Gdiplus::FontStyleRegular,
+                                   Gdiplus::UnitPixel);
+            Gdiplus::Font dateFont(L"Segoe UI", std::max(8.0f, 9.5f * sc), Gdiplus::FontStyleRegular,
+                                   Gdiplus::UnitPixel);
+            Gdiplus::SolidBrush textBrush(palette.text);
+            Gdiplus::SolidBrush dimBrush(palette.textDim);
+
+            const Gdiplus::RectF timeRect(clockStart, panelRect.Y + panelRect.Height * 0.13f, clockWidth,
+                                          panelRect.Height * 0.46f);
+            const Gdiplus::RectF dateRect(clockStart, panelRect.Y + panelRect.Height * 0.57f, clockWidth,
+                                          panelRect.Height * 0.30f);
+            if (timeFont.GetLastStatus() == Gdiplus::Ok) {
+                graphics.DrawString(timeText, -1, &timeFont, timeRect, &format, &textBrush);
+            }
+            if (dateFont.GetLastStatus() == Gdiplus::Ok) {
+                graphics.DrawString(dateText, -1, &dateFont, dateRect, &format, &dimBrush);
+            }
+        } else {
+            Gdiplus::Font font(L"Segoe UI", std::max(9.0f, 13.0f * sc), Gdiplus::FontStyleRegular,
+                               Gdiplus::UnitPixel);
+            if (font.GetLastStatus() == Gdiplus::Ok) {
+                Gdiplus::SolidBrush brush(palette.text);
+                const Gdiplus::RectF clockRect(clockStart, panelRect.Y, clockWidth, panelRect.Height);
+                graphics.DrawString(timeText, -1, &font, clockRect, &format, &brush);
+            }
         }
     }
 }
@@ -690,6 +804,8 @@ LRESULT Panel::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
                     POINT point{};
                     GetCursorPos(&point);
                     App::Instance().ShowStartMenu(point);
+                } else if (hit.kind == HitKind::Desktop) {
+                    App::Instance().ShowDesktop();
                 } else if (hit.window) {
                     ActivateWindow(hit.window);
                     RefreshItems();

@@ -22,7 +22,7 @@ public:
     bool IsVisible() const { return visible_; }
 
 private:
-    enum class HitKind { Start, Task };
+    enum class HitKind { Start, Task, Desktop };
 
     struct Hit {
         Gdiplus::RectF rect;

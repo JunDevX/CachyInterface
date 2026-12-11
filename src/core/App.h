@@ -31,6 +31,7 @@ public:
     bool SettingsVisible() const;
 
     void ShowStartMenu(POINT screenPoint);
+    void ShowDesktop();
     void Quit();
 
     void ApplyAll();

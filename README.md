@@ -39,6 +39,8 @@ time in the settings sidebar.
 | **Tray menu** | Run at startup · Settings · Show panel · Hide the native taskbar · Exit. |
 | **Panel placement** | Bottom (default), top, left or right screen edge, reserved through the Windows AppBar API. |
 | **Shape** | Panel thickness, corner radius, gap from the screen edge and inner padding — all in pixels. |
+| **Themes** | Dark, Cachy Blue, Midnight and Frost palettes, background opacity, border and icon spacing. |
+| **Right cluster** | Clock with the date underneath and a show-desktop button, separated from the app buttons. |
 | **Start icon** | Original CachyOS logo in blue or white, rendered from embedded PNG resources. |
 | **Layout** | Start button on either side, application buttons left, centre or right. |
 | **Window buttons** | Live list of open windows; click to focus, click again to minimise. |
@@ -88,7 +90,12 @@ bug reports and fixes.
 - **Content padding** — 0–40 px
 - **Start icon** — blue or white CachyOS logo
 - **Icon size** — 16–48 px
-- **Clock** — on or off
+- **Panel theme** — Dark, Cachy Blue, Midnight, Frost
+- **Background opacity** — 40–100 %
+- **Spacing between icons** — 0–24 px
+- **Panel border** — on or off
+- **Clock** — time only, or time with the date underneath
+- **Desktop button** — show the desktop from the right edge of the panel
 
 ### System
 
@@ -121,7 +128,13 @@ Settings are a readable JSON document:
   "startButtonLeading": true,
   "iconStyle": 0,
   "iconSize": 26,
+  "appSpacing": 6,
+  "theme": 0,
+  "opacity": 96,
+  "showBorder": true,
   "showClock": true,
+  "showDate": true,
+  "showDesktopButton": true,
   "hideNativeTaskbar": false,
   "panelEnabled": true,
   "runAtStartup": false,
