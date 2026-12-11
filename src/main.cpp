@@ -1,7 +1,8 @@
 #include <windows.h>
 
-#include <gdiplus.h>
 #include <objbase.h>
+#include <objidl.h>
+#include <gdiplus.h>
 
 #include "core/App.h"
 
