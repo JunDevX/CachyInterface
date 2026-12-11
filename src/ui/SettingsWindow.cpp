@@ -49,8 +49,19 @@ bool SettingsWindow::Create(HINSTANCE instance) {
     wc.lpszClassName = L"CachyInterface.Settings";
     RegisterClassExW(&wc);
 
-    const int width = static_cast<int>(1080 * scale_);
-    const int height = static_cast<int>(720 * scale_);
+    const int preferredWidth = static_cast<int>(1080 * scale_);
+    const int preferredHeight = static_cast<int>(720 * scale_);
+
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    const int workWidth = work.right - work.left;
+    const int workHeight = work.bottom - work.top;
+
+    // 4:3 and low resolution displays must not receive an oversized window.
+    int width = std::min(preferredWidth, static_cast<int>(workWidth * 0.94f));
+    int height = std::min(preferredHeight, static_cast<int>(workHeight * 0.92f));
+    width = std::max(width, 640);
+    height = std::max(height, 480);
 
     hwnd_ = CreateWindowExW(0, wc.lpszClassName, L"CachyInterface", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
                             CW_USEDEFAULT, width, height, nullptr, nullptr, instance, this);
@@ -357,8 +368,12 @@ LRESULT SettingsWindow::HandleMessage(HWND hwnd, UINT message, WPARAM wparam, LP
 
         case WM_GETMINMAXINFO: {
             auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
-            info->ptMinTrackSize.x = static_cast<LONG>(880 * scale_);
-            info->ptMinTrackSize.y = static_cast<LONG>(560 * scale_);
+            RECT work{};
+            SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+            info->ptMinTrackSize.x =
+                std::min(static_cast<LONG>(760 * scale_), static_cast<LONG>(work.right - work.left));
+            info->ptMinTrackSize.y =
+                std::min(static_cast<LONG>(520 * scale_), static_cast<LONG>(work.bottom - work.top));
             return 0;
         }
 
@@ -381,7 +396,8 @@ void SettingsWindow::BuildUi() {
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus |
                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 
-    const float sidebarWidth = 250.0f * sc;
+    const float sidebarWidth = std::min(std::max(io.DisplaySize.x * 0.24f, 184.0f * sc), 250.0f * sc);
+    const float contentPadding = std::min(34.0f * sc, std::max(16.0f * sc, io.DisplaySize.x * 0.035f));
 
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.063f, 0.075f, 0.098f, 1.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * sc, 22.0f * sc));
@@ -393,7 +409,7 @@ void SettingsWindow::BuildUi() {
 
     ImGui::SameLine(0.0f, 0.0f);
 
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(34.0f * sc, 28.0f * sc));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(contentPadding, 28.0f * sc));
     ImGui::BeginChild("##content", ImVec2(0, 0), false);
     DrawPage();
     ImGui::EndChild();
@@ -477,9 +493,11 @@ void SettingsWindow::PageHeader(const char* title, const char* subtitle) {
 }
 
 void SettingsWindow::InfoRow(const char* label, const char* value) {
+    const float column =
+        std::min(180.0f * scale_, std::max(110.0f * scale_, ImGui::GetContentRegionAvail().x * 0.38f));
     ImGui::TextDisabled("%s", label);
-    ImGui::SameLine(180.0f * scale_);
-    ImGui::TextUnformatted(value);
+    ImGui::SameLine(column);
+    ImGui::TextWrapped("%s", value);
 }
 
 void SettingsWindow::LinkText(const char* label, const char* url) {
@@ -521,7 +539,7 @@ void SettingsWindow::DrawAbout() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * sc, 15.0f * sc));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.902f, 0.702f, 0.290f, 0.08f));
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.902f, 0.702f, 0.290f, 0.75f));
-    ImGui::BeginChild("##attention", ImVec2(0, 138.0f * sc), true, ImGuiWindowFlags_NoScrollbar);
+    ImGui::BeginChild("##attention", ImVec2(0, 152.0f * sc), true, ImGuiWindowFlags_NoScrollbar);
     {
         const ImVec2 origin = ImGui::GetCursorScreenPos();
         DrawWarningIcon(ImGui::GetWindowDrawList(), origin.x + 12.0f * sc, origin.y + 14.0f * sc);
@@ -554,7 +572,7 @@ void SettingsWindow::DrawAbout() {
     InfoRow(S("Author", "Автор"), "JunnDeveloperX");
 
     ImGui::TextDisabled("%s", S("Repository", "Репозиторий"));
-    ImGui::SameLine(180.0f * sc);
+    ImGui::SameLine(std::min(180.0f * sc, std::max(110.0f * sc, ImGui::GetContentRegionAvail().x * 0.38f)));
     LinkText("github.com/JunDevX/CachyInterface", "https://github.com/JunDevX/CachyInterface");
 
     InfoRow(S("Version", "Версия"), CACHY_VERSION);
@@ -562,11 +580,13 @@ void SettingsWindow::DrawAbout() {
 
     ImGui::Dummy(ImVec2(0.0f, 16.0f * sc));
 
-    if (ImGui::Button(S("Open repository", "Открыть репозиторий"), ImVec2(200.0f * sc, 36.0f * sc))) {
+    const float aboutButtonWidth = (ImGui::GetContentRegionAvail().x - 10.0f * sc) * 0.5f;
+    if (ImGui::Button(S("Open repository", "Открыть репозиторий"), ImVec2(aboutButtonWidth, 36.0f * sc))) {
         App::Instance().OpenRepository();
     }
     ImGui::SameLine();
-    if (ImGui::Button(S("Open configuration folder", "Открыть папку настроек"), ImVec2(240.0f * sc, 36.0f * sc))) {
+    if (ImGui::Button(S("Open configuration folder", "Открыть папку настроек"),
+                      ImVec2(aboutButtonWidth, 36.0f * sc))) {
         ShellExecuteW(nullptr, L"open", SettingsStore::Directory().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     }
 
@@ -591,10 +611,15 @@ void SettingsWindow::DrawCustomization() {
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.0f, 1.0f, 1.0f, 0.05f));
     ImGui::BeginChild("##customization", ImVec2(0, 0), true);
     {
+        const float contentWidth = ImGui::GetContentRegionAvail().x;
+        const float labelColumn = std::min(280.0f * sc, std::max(150.0f * sc, contentWidth * 0.42f));
+        const float controlWidth =
+            std::min(220.0f * sc, std::max(110.0f * sc, contentWidth - labelColumn - 24.0f * sc));
+
         auto row = [&](const char* label) {
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(label);
-            ImGui::SameLine(280.0f * sc);
+            ImGui::SameLine(labelColumn);
         };
         auto section = [&](const char* title) {
             ImGui::Dummy(ImVec2(0.0f, 4.0f * sc));
@@ -606,7 +631,7 @@ void SettingsWindow::DrawCustomization() {
         auto slider = [&](const char* label, int* value, int lo, int hi) {
             row(label);
             ImGui::PushID(label);
-            ImGui::SetNextItemWidth(220.0f * sc);
+            ImGui::SetNextItemWidth(controlWidth);
             if (ImGui::SliderInt("##value", value, lo, hi, S("%d px", "%d px"))) dirty = true;
             if (ImGui::IsItemDeactivatedAfterEdit()) persist = true;
             ImGui::PopID();
@@ -616,7 +641,7 @@ void SettingsWindow::DrawCustomization() {
 
         row(S("Panel position", "Положение панели"));
         int edge = static_cast<int>(s.edge);
-        ImGui::SetNextItemWidth(200.0f * sc);
+        ImGui::SetNextItemWidth(controlWidth);
         if (ImGui::Combo("##edge", &edge, S("Bottom\0Top\0Left\0Right\0", "Снизу\0Сверху\0Слева\0Справа\0"))) {
             s.edge = static_cast<PanelEdge>(edge);
             dirty = true;
@@ -625,7 +650,7 @@ void SettingsWindow::DrawCustomization() {
 
         row(S("Start button", "Кнопка запуска"));
         int side = s.startButtonLeading ? 0 : 1;
-        ImGui::SetNextItemWidth(200.0f * sc);
+        ImGui::SetNextItemWidth(controlWidth);
         if (ImGui::Combo("##startside", &side, S("Left\0Right\0", "Слева\0Справа\0"))) {
             s.startButtonLeading = (side == 0);
             dirty = true;
@@ -634,7 +659,7 @@ void SettingsWindow::DrawCustomization() {
 
         row(S("Application buttons", "Кнопки приложений"));
         int align = static_cast<int>(s.contentAlign);
-        ImGui::SetNextItemWidth(200.0f * sc);
+        ImGui::SetNextItemWidth(controlWidth);
         if (ImGui::Combo("##alignment", &align,
                          S("Left\0Center\0Right\0", "Слева\0По центру\0Справа\0"))) {
             s.contentAlign = static_cast<ContentAlign>(align);
@@ -657,7 +682,7 @@ void SettingsWindow::DrawCustomization() {
 
         row(S("Start icon", "Значок «Пуск»"));
         int iconStyle = static_cast<int>(s.iconStyle);
-        ImGui::SetNextItemWidth(160.0f * sc);
+        ImGui::SetNextItemWidth(controlWidth);
         if (ImGui::Combo("##iconstyle", &iconStyle, S("Blue\0White\0", "Синий\0Белый\0"))) {
             s.iconStyle = static_cast<IconStyle>(iconStyle);
             dirty = true;
