@@ -550,26 +550,25 @@ void SettingsWindow::DrawTitleBar(float width, float height) {
         draw->AddRectFilled(logoMin, logoMax, IM_COL32(47, 212, 180, 255), 9.0f * scale_);
     }
 
-    const std::wstring application = L"CachyInterface";
+    const char* application = "CachyInterface";
     if (fontBold_) {
         draw->AddText(fontBold_, 15.0f * scale_, ImVec2(origin.x + 64.0f * scale_, origin.y + 9.0f * scale_),
-                      IM_COL32(236, 241, 246, 255), application.c_str());
+                      IM_COL32(236, 241, 246, 255), application);
     }
 
     const char* pageName = search_[0] != '\0' ? S("Search", "Поиск") : SettingsPageName(page_);
     if (fontSmall_) {
         draw->AddText(fontSmall_, 12.0f * scale_, ImVec2(origin.x + 64.0f * scale_, origin.y + 30.0f * scale_),
-                      IM_COL32(139, 152, 169, 255), ToWide(pageName).c_str());
+                      IM_COL32(139, 152, 169, 255), pageName);
     }
 
     if (fontSmall_) {
         const std::string version = std::string("v") + CACHY_VERSION;
-        const std::wstring versionText = ToWide(version);
         const ImVec2 pillMin(origin.x + width - 208.0f * scale_, origin.y + 16.0f * scale_);
         const ImVec2 pillMax(origin.x + width - 108.0f * scale_, origin.y + 40.0f * scale_);
         draw->AddRectFilled(pillMin, pillMax, IM_COL32(255, 255, 255, 10), 12.0f * scale_);
         draw->AddText(fontSmall_, 11.5f * scale_, ImVec2(pillMin.x + 11.0f * scale_, pillMin.y + 5.0f * scale_),
-                      IM_COL32(139, 152, 169, 255), versionText.c_str());
+                      IM_COL32(139, 152, 169, 255), version.c_str());
     }
 
     ImGui::PushID("title");
