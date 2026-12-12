@@ -5,80 +5,19 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <string>
 
 #include "core/App.h"
 #include "core/Text.h"
+#include "resource.h"
+#include "ui/Theme.h"
 
 namespace {
 
 constexpr UINT_PTR kAnimationTimer = 2;
 constexpr UINT kFrameMs = 15;
 constexpr UINT kIdleMs = 80;
-constexpr int kColumns = 4;
-
-// PixelFormat32bppPARGB is a macro in the Platform SDK and cannot follow a
-// namespace qualifier, so the value is spelled out here as well.
-constexpr Gdiplus::PixelFormat kFormatPremultipliedArgb = static_cast<Gdiplus::PixelFormat>(0x000E200B);
-
-Gdiplus::Color Rgba(BYTE r, BYTE g, BYTE b, BYTE a = 255) { return Gdiplus::Color(a, r, g, b); }
-
-struct Palette {
-    Gdiplus::Color background;
-    Gdiplus::Color border;
-    Gdiplus::Color accent;
-    Gdiplus::Color text;
-    Gdiplus::Color textDim;
-    bool light = false;
-};
-
-Palette PaletteFor(PanelTheme theme) {
-    switch (theme) {
-        case PanelTheme::Cachy:
-            return {Rgba(11, 26, 39), Rgba(90, 190, 255, 60), Rgba(90, 190, 255), Rgba(236, 245, 250),
-                    Rgba(236, 245, 250, 155), false};
-        case PanelTheme::Midnight:
-            return {Rgba(13, 14, 22), Rgba(150, 160, 255, 50), Rgba(150, 160, 255), Rgba(232, 234, 245),
-                    Rgba(232, 234, 245, 155), false};
-        case PanelTheme::Frost:
-            return {Rgba(243, 246, 249), Rgba(20, 26, 34, 40), Rgba(13, 118, 110), Rgba(24, 30, 38),
-                    Rgba(24, 30, 38, 150), true};
-        case PanelTheme::Graphite:
-        default:
-            return {Rgba(26, 28, 33), Rgba(255, 255, 255, 30), Rgba(47, 212, 180), Rgba(236, 241, 246),
-                    Rgba(236, 241, 246, 150), false};
-    }
-}
-
-void AddRoundRect(Gdiplus::GraphicsPath& path, const Gdiplus::RectF& rect, float radius) {
-    const float maxRadius = std::min(rect.Width, rect.Height) * 0.5f;
-    const float r = std::max(0.0f, std::min(radius, maxRadius));
-    if (r <= 0.5f) {
-        path.AddRectangle(rect);
-        return;
-    }
-    const float d = r * 2.0f;
-    path.AddArc(rect.X, rect.Y, d, d, 180.0f, 90.0f);
-    path.AddArc(rect.X + rect.Width - d, rect.Y, d, d, 270.0f, 90.0f);
-    path.AddArc(rect.X + rect.Width - d, rect.Y + rect.Height - d, d, d, 0.0f, 90.0f);
-    path.AddArc(rect.X, rect.Y + rect.Height - d, d, d, 90.0f, 90.0f);
-    path.CloseFigure();
-}
-
-void FillRoundRect(Gdiplus::Graphics& graphics, const Gdiplus::RectF& rect, float radius, const Gdiplus::Color& color) {
-    Gdiplus::GraphicsPath path;
-    AddRoundRect(path, rect, radius);
-    Gdiplus::SolidBrush brush(color);
-    graphics.FillPath(&brush, &path);
-}
-
-float DpiScaleFor(HWND hwnd) {
-    HDC dc = hwnd ? GetDC(hwnd) : GetDC(nullptr);
-    int dpi = dc ? GetDeviceCaps(dc, LOGPIXELSY) : 96;
-    if (dc) ReleaseDC(hwnd, dc);
-    if (dpi <= 0) dpi = 96;
-    return static_cast<float>(dpi) / 96.0f;
-}
 
 }  // namespace
 
@@ -111,6 +50,11 @@ void StartMenu::Destroy() {
 void StartMenu::LoadApps() {
     if (appsLoaded_) return;
     apps_ = LoadStartMenuApps();
+    const int limit = std::max(20, std::min(500, App::Instance().S().menuMaxApps));
+    if (static_cast<int>(apps_.size()) > limit) {
+        for (size_t i = static_cast<size_t>(limit); i < apps_.size(); ++i) delete apps_[i].icon;
+        apps_.resize(static_cast<size_t>(limit));
+    }
     appsLoaded_ = true;
 }
 
@@ -131,7 +75,8 @@ void StartMenu::Show(const RECT& anchor, PanelEdge edge) {
     }
 
     LoadApps();
-    scale_ = DpiScaleFor(hwnd_);
+    const Settings& settings = App::Instance().S();
+    scale_ = theme::DpiScaleFor(hwnd_);
     edge_ = edge;
 
     HMONITOR monitor = MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
@@ -140,10 +85,12 @@ void StartMenu::Show(const RECT& anchor, PanelEdge edge) {
     if (!GetMonitorInfoW(monitor, &info)) return;
     const RECT work = info.rcWork;
 
-    int width = static_cast<int>(std::min(600.0f * scale_, (work.right - work.left) * 0.72f));
-    int height = static_cast<int>(std::min(470.0f * scale_, (work.bottom - work.top) * 0.72f));
-    width = std::max(width, 360);
-    height = std::max(height, 300);
+    const int workWidth = work.right - work.left;
+    const int workHeight = work.bottom - work.top;
+    int width = static_cast<int>(std::min(settings.menuWidth * scale_, workWidth * 0.82f));
+    int height = static_cast<int>(std::min(settings.menuHeight * scale_, workHeight * 0.82f));
+    width = std::max(width, std::min(360, workWidth));
+    height = std::max(height, std::min(300, workHeight));
 
     int x = anchor.left;
     int y = anchor.top - height - static_cast<int>(8 * scale_);
@@ -170,7 +117,8 @@ void StartMenu::Show(const RECT& anchor, PanelEdge edge) {
     basePosition_ = POINT{x, y};
     windowSize_ = SIZE{width, height};
 
-    anim_ = 0.0f;
+    const bool animate = settings.animations && settings.menuAnimations;
+    anim_ = animate ? 0.0f : 1.0f;
     closing_ = false;
     visible_ = true;
     hover_ = -1;
@@ -178,14 +126,19 @@ void StartMenu::Show(const RECT& anchor, PanelEdge edge) {
     scrollRow_ = 0;
     hits_.clear();
 
-    SetWindowPos(hwnd_, HWND_TOPMOST, x, y + static_cast<int>(12 * scale_), width, height,
+    SetWindowPos(hwnd_, HWND_TOPMOST, x, y + (animate ? static_cast<int>(12 * scale_) : 0), width, height,
                  SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    SetTimer(hwnd_, kAnimationTimer, kFrameMs, nullptr);
+    SetTimer(hwnd_, kAnimationTimer, animate ? kFrameMs : kIdleMs, nullptr);
     Paint();
 }
 
 void StartMenu::RequestClose() {
     if (!visible_ || closing_) return;
+    const Settings& settings = App::Instance().S();
+    if (!settings.animations || !settings.menuAnimations) {
+        HideNow();
+        return;
+    }
     closing_ = true;
     SetTimer(hwnd_, kAnimationTimer, kFrameMs, nullptr);
 }
@@ -203,8 +156,10 @@ void StartMenu::HideNow() {
 void StartMenu::Tick() {
     if (!visible_) return;
 
+    const Settings& settings = App::Instance().S();
+
     if (closing_) {
-        anim_ -= 0.18f;
+        anim_ -= 0.14f + std::max(1, settings.menuAnimationSpeed) * 0.014f;
         if (anim_ <= 0.0f) {
             anim_ = 0.0f;
             HideNow();
@@ -215,27 +170,29 @@ void StartMenu::Tick() {
     }
 
     if (anim_ < 1.0f) {
-        anim_ = std::min(1.0f, anim_ + 0.18f);
+        anim_ = std::min(1.0f, anim_ + 0.14f + std::max(1, settings.menuAnimationSpeed) * 0.014f);
         ApplyFrame();
         if (anim_ >= 1.0f) SetTimer(hwnd_, kAnimationTimer, kIdleMs, nullptr);
         return;
     }
 
-    const bool down = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
     POINT cursor{};
     GetCursorPos(&cursor);
     RECT rect{};
     GetWindowRect(hwnd_, &rect);
 
-    if (down && !mouseDown_ && !PtInRect(&rect, cursor)) {
-        HWND under = WindowFromPoint(cursor);
-        DWORD pid = 0;
-        if (under) GetWindowThreadProcessId(under, &pid);
-        if (pid != GetCurrentProcessId()) RequestClose();
+    if (settings.startMenuOutsideClick) {
+        const bool down = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+        if (down && !mouseDown_ && !PtInRect(&rect, cursor)) {
+            HWND under = WindowFromPoint(cursor);
+            DWORD pid = 0;
+            if (under) GetWindowThreadProcessId(under, &pid);
+            if (pid != GetCurrentProcessId()) RequestClose();
+        }
+        mouseDown_ = down;
     }
-    mouseDown_ = down;
 
-    if (GetAsyncKeyState(VK_ESCAPE) & 0x0001) RequestClose();
+    if (settings.startMenuEscapeCloses && (GetAsyncKeyState(VK_ESCAPE) & 0x0001)) RequestClose();
 }
 
 void StartMenu::ApplyFrame() {
@@ -284,7 +241,7 @@ void StartMenu::Paint() {
     HGDIOBJ previous = SelectObject(memory, dib);
 
     {
-        Gdiplus::Bitmap canvas(width, height, width * 4, kFormatPremultipliedArgb, static_cast<BYTE*>(bits));
+        Gdiplus::Bitmap canvas(width, height, width * 4, theme::kPremultipliedArgb, static_cast<BYTE*>(bits));
         if (canvas.GetLastStatus() == Gdiplus::Ok) {
             Gdiplus::Graphics graphics(&canvas);
             graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
@@ -295,9 +252,12 @@ void StartMenu::Paint() {
         }
     }
 
+    const Settings& settings = App::Instance().S();
+    const bool animate = settings.animations && settings.menuAnimations;
     BLENDFUNCTION blend{};
     blend.BlendOp = AC_SRC_OVER;
-    blend.SourceConstantAlpha = static_cast<BYTE>(std::lround(255.0f * std::max(0.0f, std::min(1.0f, anim_))));
+    blend.SourceConstantAlpha =
+        animate ? static_cast<BYTE>(std::lround(255.0f * std::max(0.0f, std::min(1.0f, anim_)))) : 255;
     blend.AlphaFormat = AC_SRC_ALPHA;
 
     POINT source{0, 0};
@@ -313,60 +273,109 @@ void StartMenu::Paint() {
 
 void StartMenu::Draw(Gdiplus::Graphics& graphics, int width, int height) {
     const Settings& s = App::Instance().S();
-    const Palette palette = PaletteFor(s.theme);
+    const theme::Palette palette = theme::PaletteFor(s, s.menuOpacity);
     const float sc = scale_;
     const float w = static_cast<float>(width);
     const float h = static_cast<float>(height);
-    const float pad = 16.0f * sc;
+    const float pad = s.menuPadding * sc;
+    const float radius = s.menuRadius * sc;
 
     Gdiplus::GraphicsPath card;
-    AddRoundRect(card, Gdiplus::RectF(1.0f, 1.0f, w - 2.0f, h - 2.0f), 14.0f * sc);
-    Gdiplus::SolidBrush background(Gdiplus::Color(250, palette.background.GetRed(), palette.background.GetGreen(),
-                                                  palette.background.GetBlue()));
-    graphics.FillPath(&background, &card);
-    Gdiplus::Pen border(palette.border, 1.0f);
+    theme::AddRoundRect(card, Gdiplus::RectF(1.0f, 1.0f, w - 2.0f, h - 2.0f), radius);
+
+    if (s.gradient) {
+        Gdiplus::LinearGradientBrush background(Gdiplus::RectF(1.0f, 1.0f, w - 2.0f, h - 2.0f),
+                                                palette.background, palette.backgroundAlt, 90.0f);
+        graphics.FillPath(&background, &card);
+    } else {
+        Gdiplus::SolidBrush background(palette.background);
+        graphics.FillPath(&background, &card);
+    }
+    Gdiplus::Pen border(palette.border, std::max(1.0f, 1.0f * sc));
     graphics.DrawPath(&border, &card);
 
-    Gdiplus::StringFormat left;
-    left.SetAlignment(Gdiplus::StringAlignmentNear);
-    left.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+    if (s.menuShowAccentLine) {
+        Gdiplus::Pen accent(theme::WithAlpha(palette.accent, 190), std::max(1.0f, 1.5f * sc));
+        graphics.DrawLine(&accent, pad + 6.0f * sc, 2.0f, w - pad - 6.0f * sc, 2.0f);
+    }
 
-    Gdiplus::Font title(L"Segoe UI", std::max(12.0f, 16.0f * sc), Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
-    Gdiplus::SolidBrush textBrush(palette.text);
-    if (title.GetLastStatus() == Gdiplus::Ok) {
+    const float headerHeight = s.menuShowHeader ? std::max(30.0f, s.menuHeaderHeight * sc) : 0.0f;
+    float contentTop = pad;
+    if (s.menuShowHeader) {
+        Gdiplus::Font title(L"Segoe UI", std::max(12.0f, 16.0f * sc), Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
+        Gdiplus::SolidBrush textBrush(palette.text);
+        Gdiplus::StringFormat left;
+        left.SetAlignment(Gdiplus::StringAlignmentNear);
+        left.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+        left.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
         const std::wstring titleText = ToWide(S("Applications", "Приложения"));
         graphics.DrawString(titleText.c_str(), -1, &title,
-                            Gdiplus::RectF(pad, 8.0f * sc, w - pad * 2.0f, 30.0f * sc), &left, &textBrush);
-    }
+                            Gdiplus::RectF(pad, pad * 0.4f, w - pad * 2.0f, headerHeight - pad * 0.4f), &left,
+                            &textBrush);
 
-    Gdiplus::Font hint(L"Segoe UI", std::max(8.0f, 9.0f * sc), Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
-    Gdiplus::StringFormat right;
-    right.SetAlignment(Gdiplus::StringAlignmentFar);
-    right.SetLineAlignment(Gdiplus::StringAlignmentCenter);
-    if (hint.GetLastStatus() == Gdiplus::Ok) {
+        Gdiplus::Font small(L"Segoe UI", std::max(8.0f, 9.0f * sc), Gdiplus::FontStyleRegular,
+                            Gdiplus::UnitPixel);
         Gdiplus::SolidBrush dimBrush(palette.textDim);
-        graphics.DrawString(L"Esc", -1, &hint, Gdiplus::RectF(w - pad - 40.0f * sc, 8.0f * sc, 40.0f * sc, 30.0f * sc),
-                            &right, &dimBrush);
+        Gdiplus::StringFormat right;
+        right.SetAlignment(Gdiplus::StringAlignmentFar);
+        right.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+
+        float rightEdge = w - pad;
+        if (s.menuShowEscHint) {
+            const std::wstring hint = L"Esc";
+            Gdiplus::RectF hintRect(rightEdge - 36.0f * sc, pad * 0.4f, 36.0f * sc, headerHeight - pad * 0.4f);
+            graphics.DrawString(hint.c_str(), -1, &small, hintRect, &right, &dimBrush);
+            rightEdge -= 46.0f * sc;
+        }
+
+        if (s.menuShowClock) {
+            SYSTEMTIME now{};
+            GetLocalTime(&now);
+            wchar_t clock[32] = {};
+            if (s.use24Hour) {
+                swprintf_s(clock, L"%02d:%02d", now.wHour, now.wMinute);
+            } else {
+                const int hour = now.wHour % 12 == 0 ? 12 : now.wHour % 12;
+                swprintf_s(clock, L"%d:%02d", hour, now.wMinute);
+            }
+            const float clockWidth = 58.0f * sc;
+            const Gdiplus::RectF clockRect(rightEdge - clockWidth, pad * 0.4f, clockWidth,
+                                           headerHeight - pad * 0.4f);
+            Gdiplus::SolidBrush clockBrush(palette.clock);
+            graphics.DrawString(clock, -1, &small, clockRect, &right, &clockBrush);
+            rightEdge -= clockWidth + 8.0f * sc;
+        }
+
+        if (s.menuShowVersion) {
+            const std::wstring version = ToWide(std::string("v") + CACHY_VERSION);
+            const Gdiplus::RectF versionRect(rightEdge - 54.0f * sc, pad * 0.4f, 54.0f * sc,
+                                             headerHeight - pad * 0.4f);
+            graphics.DrawString(version.c_str(), -1, &small, versionRect, &right, &dimBrush);
+        }
+
+        contentTop += headerHeight;
     }
 
-    const float gridTop = 44.0f * sc;
-    const float footerHeight = 52.0f * sc;
-    const float tileWidth = (w - pad * 2.0f) / static_cast<float>(kColumns);
-    const float tileHeight = 84.0f * sc;
-
-    visibleRows_ = std::max(1, static_cast<int>(std::floor((h - gridTop - footerHeight - pad * 0.5f) / tileHeight)));
+    const float footerHeight =
+        (s.menuShowFooter && (s.menuShowSettings || s.menuShowExit)) ? 46.0f * sc : 0.0f;
+    const float gridTop = contentTop;
+    const float gridHeight = std::max(40.0f * sc, h - gridTop - footerHeight - pad * 0.5f);
+    const int columns = std::max(2, std::min(8, s.menuColumns));
+    const float tileWidth = (w - pad * 2.0f) / static_cast<float>(columns);
+    const float tileHeight = std::max(48.0f * sc, s.menuTileHeight * sc);
+    const int visibleRows = std::max(1, static_cast<int>(std::floor(gridHeight / tileHeight)));
     const int totalItems = static_cast<int>(apps_.size());
-    const int totalRows = (totalItems + kColumns - 1) / kColumns;
-    maxScroll_ = std::max(0, totalRows - visibleRows_);
+    const int totalRows = (totalItems + columns - 1) / columns;
+    maxScroll_ = std::max(0, totalRows - visibleRows);
     scrollRow_ = std::min(std::max(0, scrollRow_), maxScroll_);
 
     hits_.clear();
-    const int first = scrollRow_ * kColumns;
-    const int last = std::min(totalItems, first + visibleRows_ * kColumns);
+    const int first = scrollRow_ * columns;
+    const int last = std::min(totalItems, first + visibleRows * columns);
     for (int index = first; index < last; ++index) {
         const int slot = index - first;
-        const int row = slot / kColumns;
-        const int column = slot % kColumns;
+        const int row = slot / columns;
+        const int column = slot % columns;
         Hit hit;
         hit.rect = Gdiplus::RectF(pad + column * tileWidth, gridTop + row * tileHeight, tileWidth, tileHeight);
         hit.kind = HitKind::App;
@@ -374,9 +383,13 @@ void StartMenu::Draw(Gdiplus::Graphics& graphics, int width, int height) {
         hits_.push_back(hit);
     }
 
-    const Gdiplus::Color hoverFill = palette.light ? Rgba(18, 24, 32, 26) : Rgba(255, 255, 255, 22);
+    const Gdiplus::Color hoverBase = s.customHover ? theme::FromArgb(s.colorHover)
+                                                   : (palette.light ? Gdiplus::Color(18, 24, 32)
+                                                                    : Gdiplus::Color(255, 255, 255));
+    const Gdiplus::Color hoverFill = theme::WithAlpha(hoverBase, s.menuHoverOpacity);
 
-    Gdiplus::Font label(L"Segoe UI", std::max(8.5f, 10.0f * sc), Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+    Gdiplus::Font label(L"Segoe UI", std::max(8.5f, 10.0f * sc),
+                        s.menuTextBold ? Gdiplus::FontStyleBold : Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
     Gdiplus::StringFormat nameFormat;
     nameFormat.SetAlignment(Gdiplus::StringAlignmentCenter);
     nameFormat.SetLineAlignment(Gdiplus::StringAlignmentNear);
@@ -385,21 +398,23 @@ void StartMenu::Draw(Gdiplus::Graphics& graphics, int width, int height) {
 
     for (size_t i = 0; i < hits_.size(); ++i) {
         const Hit& hit = hits_[i];
-        const bool hovered = (static_cast<int>(i) == hover_);
-        if (hovered) FillRoundRect(graphics, hit.rect, 9.0f * sc, hoverFill);
+        if (static_cast<int>(i) == hover_) {
+            theme::FillRoundRect(graphics, hit.rect, 10.0f * sc, hoverFill);
+        }
 
         if (hit.app < 0 || hit.app >= totalItems) continue;
         const AppShortcut& app = apps_[static_cast<size_t>(hit.app)];
 
         if (app.icon) {
-            const float side = std::min(34.0f * sc, hit.rect.Width - 16.0f * sc);
-            const Gdiplus::RectF box(hit.rect.X + (hit.rect.Width - side) * 0.5f, hit.rect.Y + 8.0f * sc, side, side);
+            const float side =
+                std::max(0.0f, std::min(s.menuIconSize * sc, std::min(hit.rect.Width, hit.rect.Height) - 16.0f * sc));
+            const Gdiplus::RectF box(hit.rect.X + (hit.rect.Width - side) * 0.5f, hit.rect.Y + 9.0f * sc, side, side);
             graphics.DrawImage(app.icon, box);
         }
 
-        if (label.GetLastStatus() == Gdiplus::Ok) {
-            const Gdiplus::RectF nameRect(hit.rect.X + 4.0f * sc, hit.rect.Y + 46.0f * sc, hit.rect.Width - 8.0f * sc,
-                                          hit.rect.Height - 50.0f * sc);
+        if (s.menuShowNames) {
+            const Gdiplus::RectF nameRect(hit.rect.X + 4.0f * sc, hit.rect.Y + hit.rect.Height * 0.55f,
+                                          hit.rect.Width - 8.0f * sc, hit.rect.Height * 0.4f);
             Gdiplus::SolidBrush nameBrush(palette.text);
             graphics.DrawString(app.name.c_str(), -1, &label, nameRect, &nameFormat, &nameBrush);
         }
@@ -408,52 +423,57 @@ void StartMenu::Draw(Gdiplus::Graphics& graphics, int width, int height) {
     if (totalItems == 0) {
         Gdiplus::SolidBrush dimBrush(palette.textDim);
         const std::wstring emptyText = ToWide(S("No applications found", "Приложения не найдены"));
-        graphics.DrawString(emptyText.c_str(), -1, &label, Gdiplus::RectF(pad, gridTop, w - pad * 2.0f, 40.0f * sc),
-                            &left, &dimBrush);
+        Gdiplus::StringFormat left;
+        left.SetAlignment(Gdiplus::StringAlignmentNear);
+        graphics.DrawString(emptyText.c_str(), -1, &label,
+                            Gdiplus::RectF(pad, gridTop, w - pad * 2.0f, 40.0f * sc), &left, &dimBrush);
     }
-
-    const float buttonHeight = 32.0f * sc;
-    const float buttonWidth = std::min(130.0f * sc, (w - pad * 2.0f - 10.0f * sc) * 0.5f);
-    const Gdiplus::RectF settingsRect(pad, h - pad - buttonHeight, buttonWidth, buttonHeight);
-    const Gdiplus::RectF exitRect(settingsRect.X + settingsRect.Width + 8.0f * sc, settingsRect.Y, buttonWidth,
-                                  buttonHeight);
-
-    {
-        Hit hit;
-        hit.kind = HitKind::Settings;
-        hit.rect = settingsRect;
-        hits_.push_back(hit);
-        hit.kind = HitKind::Exit;
-        hit.rect = exitRect;
-        hits_.push_back(hit);
-    }
-
-    auto drawFooterButton = [&](const Gdiplus::RectF& rect, const std::wstring& text) {
-        FillRoundRect(graphics, rect, 9.0f * sc, Rgba(255, 255, 255, palette.light ? 40 : 18));
-        Gdiplus::StringFormat centered;
-        centered.SetAlignment(Gdiplus::StringAlignmentCenter);
-        centered.SetLineAlignment(Gdiplus::StringAlignmentCenter);
-        Gdiplus::SolidBrush brush(palette.text);
-        if (label.GetLastStatus() == Gdiplus::Ok) {
-            graphics.DrawString(text.c_str(), -1, &label, rect, &centered, &brush);
-        }
-    };
-    drawFooterButton(settingsRect, ToWide(S("Settings", "Настройки")));
-    drawFooterButton(exitRect, ToWide(S("Exit", "Выход")));
 
     if (maxScroll_ > 0) {
         const float trackX = w - pad * 0.55f;
         const float trackTop = gridTop;
-        const float trackHeight = visibleRows_ * tileHeight;
-        FillRoundRect(graphics, Gdiplus::RectF(trackX, trackTop, 3.0f * sc, trackHeight), 1.5f * sc,
-                      Rgba(255, 255, 255, palette.light ? 60 : 24));
-        const float thumbHeight = std::max(24.0f * sc, trackHeight * static_cast<float>(visibleRows_) /
-                                                            static_cast<float>(visibleRows_ + maxScroll_));
+        const float trackHeight = visibleRows * tileHeight;
+        theme::FillRoundRect(graphics, Gdiplus::RectF(trackX, trackTop, 3.0f * sc, trackHeight), 1.5f * sc,
+                             theme::WithAlpha(palette.text, 22));
+        const float thumbHeight =
+            std::max(24.0f * sc, trackHeight * static_cast<float>(visibleRows) /
+                                     static_cast<float>(visibleRows + maxScroll_));
         const float travel = trackHeight - thumbHeight;
-        const float progress = maxScroll_ > 0 ? static_cast<float>(scrollRow_) / static_cast<float>(maxScroll_) : 0.0f;
-        FillRoundRect(graphics, Gdiplus::RectF(trackX - 1.0f * sc, trackTop + travel * progress, 5.0f * sc,
-                                               thumbHeight),
-                      2.5f * sc, palette.accent);
+        const float progress =
+            maxScroll_ > 0 ? static_cast<float>(scrollRow_) / static_cast<float>(maxScroll_) : 0.0f;
+        theme::FillRoundRect(graphics,
+                             Gdiplus::RectF(trackX - 1.0f * sc, trackTop + travel * progress, 5.0f * sc,
+                                            thumbHeight),
+                             2.5f * sc, palette.accent);
+    }
+
+    if (footerHeight > 0.0f) {
+        const float buttonHeight = 32.0f * sc;
+        const float buttonY = h - pad - buttonHeight;
+        const float available = w - pad * 2.0f;
+        const int buttonCount = (s.menuShowSettings ? 1 : 0) + (s.menuShowExit ? 1 : 0);
+        const float gap = 8.0f * sc;
+        const float buttonWidth =
+            buttonCount == 2 ? (available - gap) * 0.5f : std::min(180.0f * sc, available);
+        float buttonX = pad;
+
+        auto addButton = [&](HitKind kind, const wchar_t* text) {
+            Hit hit;
+            hit.kind = kind;
+            hit.rect = Gdiplus::RectF(buttonX, buttonY, buttonWidth, buttonHeight);
+            hits_.push_back(hit);
+
+            theme::FillRoundRect(graphics, hit.rect, 9.0f * sc, theme::WithAlpha(palette.text, 20));
+            Gdiplus::StringFormat centered;
+            centered.SetAlignment(Gdiplus::StringAlignmentCenter);
+            centered.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+            Gdiplus::SolidBrush brush(palette.text);
+            graphics.DrawString(text, -1, &label, hit.rect, &centered, &brush);
+            buttonX += buttonWidth + gap;
+        };
+
+        if (s.menuShowSettings) addButton(HitKind::Settings, ToWide(S("Settings", "Настройки")).c_str());
+        if (s.menuShowExit) addButton(HitKind::Exit, ToWide(S("Exit", "Выход")).c_str());
     }
 }
 
@@ -467,7 +487,7 @@ int StartMenu::HitTest(int x, int y) const {
 void StartMenu::Launch(int index) {
     if (index < 0 || index >= static_cast<int>(apps_.size())) return;
     ShellExecuteW(nullptr, L"open", apps_[static_cast<size_t>(index)].path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-    RequestClose();
+    if (App::Instance().S().menuCloseOnLaunch) RequestClose();
 }
 
 LRESULT CALLBACK StartMenu::WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
@@ -544,6 +564,7 @@ LRESULT StartMenu::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
         }
 
         case WM_MOUSEWHEEL: {
+            if (!App::Instance().S().startMenuWheelScroll) return 0;
             const int delta = GET_WHEEL_DELTA_WPARAM(wparam) / WHEEL_DELTA;
             scrollRow_ -= delta;
             hover_ = -1;
@@ -552,7 +573,7 @@ LRESULT StartMenu::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
         }
 
         case WM_DPICHANGED:
-            scale_ = DpiScaleFor(hwnd_);
+            scale_ = theme::DpiScaleFor(hwnd_);
             Paint();
             return 0;
 

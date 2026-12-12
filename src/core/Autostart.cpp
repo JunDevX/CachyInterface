@@ -1,6 +1,7 @@
 ﻿#include "core/Autostart.h"
 
 #include <windows.h>
+#include <shellapi.h>
 
 #include <string>
 #include <vector>
@@ -67,22 +68,35 @@ BOOL CALLBACK HideSecondaryTaskbarProc(HWND hwnd, LPARAM lparam) {
 
 }  // namespace
 
-bool SetNativeTaskbarVisible(bool visible) {
+bool SetNativeTaskbarVisible(bool visible, bool secondary) {
     HWND primary = FindWindowW(L"Shell_TrayWnd", nullptr);
     if (primary) {
         ShowWindow(primary, visible ? SW_SHOW : SW_HIDE);
         if (!visible) {
-            // Explorer occasionally restores the bar after a shell refresh, so
-            // hide the host window itself as well instead of only its state.
             SetWindowPos(primary, nullptr, 0, 0, 0, 0,
                          SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
     }
-    EnumWindows(&HideSecondaryTaskbarProc, visible ? 1 : 0);
+    if (secondary) EnumWindows(&HideSecondaryTaskbarProc, visible ? 1 : 0);
     return primary != nullptr;
 }
 
 bool IsNativeTaskbarVisible() {
     HWND primary = FindWindowW(L"Shell_TrayWnd", nullptr);
     return primary && IsWindowVisible(primary);
+}
+
+int NativeTaskbarThickness() {
+    APPBARDATA data{};
+    data.cbSize = sizeof(data);
+    if (SHAppBarMessage(ABM_GETTASKBARPOS, &data)) {
+        if (data.uEdge == ABE_TOP || data.uEdge == ABE_BOTTOM) return data.rc.bottom - data.rc.top;
+        return data.rc.right - data.rc.left;
+    }
+
+    HWND primary = FindWindowW(L"Shell_TrayWnd", nullptr);
+    if (!primary) return 0;
+    RECT rect{};
+    if (!GetWindowRect(primary, &rect)) return 0;
+    return rect.bottom - rect.top;
 }

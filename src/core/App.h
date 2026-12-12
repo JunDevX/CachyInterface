@@ -33,12 +33,14 @@ public:
 
     void ShowStartMenu(POINT screenPoint);
     void ToggleStartMenu(const RECT& anchor, PanelEdge edge);
+    bool StartMenuVisible() const;
     void ShowDesktop();
     void Quit();
 
     void ApplyAll();
     void ApplyLive();
     void SaveNow();
+    void ResetSettings();
     void SetLanguage(const std::string& tag);
     void SetAutostart(bool enabled);
     void SetPanelEnabled(bool enabled);

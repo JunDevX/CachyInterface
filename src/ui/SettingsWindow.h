@@ -4,8 +4,11 @@
 
 #include <d3d11.h>
 
+#include <string>
+
 struct ImFont;
 struct ImDrawList;
+struct ImVec2;
 
 class SettingsWindow {
 public:
@@ -34,21 +37,31 @@ private:
     void CenterOnScreen();
 
     void BuildUi();
-    void DrawSidebar();
-    void DrawPage();
+    void DrawBackground();
+    void DrawTitleBar(float width, float height);
+    void DrawSidebar(float width);
+    void DrawContent(float width, float height);
+    void DrawPage(int page);
+    void DrawProfilesPage();
+    void DrawAboutPage();
+    void DrawSearchResults();
+    void DrawPreview();
     void DrawToast();
 
-    void DrawAbout();
-    void DrawCustomization();
-    void DrawSystem();
-    void DrawCloud();
+    void NavItem(int page, const char* label, int icon, int count);
+    void DrawNavIcon(ImDrawList* drawList, int icon, ImVec2 center, float size, unsigned int color);
+    void PageHeader(int page, int count);
+    void SectionTitle(const char* title);
 
-    void NavItem(const char* label, int index);
-    void PageHeader(const char* title, const char* subtitle);
-    void InfoRow(const char* label, const char* value);
-    bool ToggleRow(const char* label, bool* value, float column);
-    void LinkText(const char* label, const char* url);
-    void DrawWarningIcon(ImDrawList* drawList, float x, float y);
+    bool DrawBoolRow(const struct BoolSetting& setting);
+    bool DrawIntRow(const struct IntSetting& setting);
+    bool DrawColorRow(const struct ColorSetting& setting);
+    bool DrawEnumRow(const struct EnumSetting& setting);
+
+    bool ToggleSwitch(const char* id, bool* value);
+    bool MatchesSearch(const char* en, const char* ru) const;
+    void SyncProfileName();
+    void CopyTextToClipboard(const std::wstring& text);
 
     HWND hwnd_ = nullptr;
     HINSTANCE instance_ = nullptr;
@@ -64,11 +77,25 @@ private:
     ImFont* fontRegular_ = nullptr;
     ImFont* fontBold_ = nullptr;
     ImFont* fontTitle_ = nullptr;
+    ImFont* fontSmall_ = nullptr;
 
     bool imguiReady_ = false;
     bool visible_ = false;
-    int section_ = 0;
-    int lastSection_ = 0;
+    int page_ = 0;
+    int lastPage_ = -1;
+    bool resetScroll_ = false;
     float pageFade_ = 1.0f;
     float scale_ = 1.0f;
+    float lastApplyTime_ = 0.0f;
+    bool changedThisFrame_ = false;
+    bool saveThisFrame_ = false;
+
+    char search_[128] = {};
+    char profileName_[65] = {};
+    bool profileNameSynced_ = false;
+    bool resetRequested_ = false;
+
+    bool dragging_ = false;
+    POINT dragCursor_{};
+    RECT dragRect_{};
 };

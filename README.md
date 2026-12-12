@@ -24,9 +24,10 @@
 ## What it is
 
 CachyInterface is a small Windows desktop application written in C++. It starts in the system tray and
-draws its own rounded panel along any screen edge: bottom, top, left or right. The panel shows the
-CachyOS start icon, buttons for the windows you have open, and a clock. Everything is configurable from
-a native dark settings window, and every change is applied instantly.
+replaces the Windows taskbar with its own panel along any screen edge: bottom, top, left or right. The
+panel shows the CachyOS start icon, pinned applications, buttons for open windows, a clock, and tray
+indicators. Everything is configured from a modern dark settings window with instant preview, search and
+**more than 200 working parameters**, and every change is applied immediately.
 
 The interface is fully localised in **English** and **Russian**; the language can be switched at any
 time in the settings sidebar.
@@ -35,20 +36,21 @@ time in the settings sidebar.
 
 | | |
 |---|---|
+| **Taskbar replacement** | On first launch the native Windows taskbar is hidden and the CachyInterface panel takes its place on the same screen edge. The original returns on exit or when the option is disabled. |
 | **Tray first** | Lives quietly in the notification area. Left click opens settings, right click opens the menu. |
-| **Start menu** | The CachyOS button opens a paged grid of every application from the Start Menu, with icons. |
-| **Pinned apps** | Shortcuts pinned to the Windows taskbar appear next to the start button and launch on click. |
-| **Motion** | The launcher fades and slides in, toggles and hover states animate, settings pages cross-fade. |
-| **Tray menu** | Run at startup · Settings · Show panel · Hide the native taskbar · Exit. |
-| **Panel placement** | Bottom (default), top, left or right screen edge, reserved through the Windows AppBar API. |
-| **Shape** | Panel thickness, corner radius, gap from the screen edge and inner padding — all in pixels. |
-| **Themes** | Dark, Cachy Blue, Midnight and Frost palettes, background opacity, border and icon spacing. |
-| **Right cluster** | Clock with the date underneath and a show-desktop button, separated from the app buttons. |
-| **Start icon** | Original CachyOS logo in blue or white, rendered from embedded PNG resources. |
-| **Layout** | Start button on either side, application buttons left, centre or right. |
-| **Window buttons** | Live list of open windows; click to focus, click again to minimise. |
-| **Autostart** | A single HKCU `Run` entry, toggled from the tray menu or the System page. |
-| **Portable settings** | Export and import `.cinter` / `.cachy` files, or hand the profile to Google Drive. |
+| **Start menu** | The CachyOS button opens a grid of every application from the Start Menu, with configurable columns, tile height, icons and a clock in the header. |
+| **Pinned apps** | Shortcuts pinned to the Windows taskbar appear next to the start button, with optional labels and shadows. |
+| **Task buttons** | Live window list with icons, optional titles, active/hover states, three running-indicator styles, tooltips, middle-click close and wheel switching. |
+| **Tray indicators** | Volume, network and battery with a real mute state, connection state, percentage and level colours. |
+| **Motion** | The launcher slides and fades in, toggles and hover states animate, settings pages cross-fade. |
+| **Tray menu** | Run at startup · Settings · Show panel · Replace the Windows taskbar · Export/Import `.cinter` · Exit. |
+| **Panel placement** | Bottom (default), top, left or right; any monitor; full width or a percentage with start/centre/end anchoring. |
+| **Auto-hide** | Reveal strip, delay, animation and “only when maximised”, plus hiding in fullscreen applications. |
+| **Themes and colours** | Six palettes, custom background, accent, border, text, hover, active and indicator colours, gradients and opacity. |
+| **Shape** | Panel thickness (or native taskbar height), corner radius, edge gap, inner padding, per-element offsets and button radius. |
+| **Clock** | 12/24-hour time, seconds, weekday, year, custom width and font sizes, alignment and date-settings click. |
+| **Window buttons** | Click to focus, click again to minimise; double click to maximise; middle click to close. |
+| **Portable settings** | `.cinter` files export and import all 200+ parameters; `.cachy` is the full profile format; Google Drive hand-off is built in. |
 | **Beta notice** | The About page keeps the warning banner you see above. |
 
 ## Requirements
@@ -59,9 +61,9 @@ time in the settings sidebar.
 
 ## Installation
 
-1. Download `CachyInterface-win64.zip` from the [latest release](https://github.com/JunDevX/CachyInterface/releases/latest).
+1. Download `CachyInterface-0.1.6-win64.zip` from the [latest release](https://github.com/JunDevX/CachyInterface/releases/latest).
 2. Unpack it to a folder you keep, for example `%LOCALAPPDATA%\CachyInterface`.
-3. Run `CachyInterface.exe`. The application appears in the tray and draws the panel.
+3. Run `CachyInterface.exe`. The application appears in the tray, hides the Windows taskbar and draws the panel in its place.
 4. Right click the tray icon → **Settings** to open the configuration window.
 
 CachyInterface is portable: settings live in `%APPDATA%\CachyInterface\settings.json`, and nothing is
@@ -69,84 +71,65 @@ written to the installation folder.
 
 ## Using the panel
 
-- **Start button** opens the application menu (settings, autostart, panel and taskbar switches, exit).
-- **Application buttons** switch between open windows; clicking the focused window minimises it.
-- **Clock** shows the current local time and can be disabled in Customization.
+- **Start button** opens the application launcher (application grid, settings and exit).
+- **Pinned buttons** launch the shortcuts pinned to the Windows taskbar.
+- **Task buttons** switch between open windows; clicking the focused window minimises it. Hover shows the
+  full title after the configured delay.
+- **Clock** opens the Windows date and time settings when clicked.
+- **Tray icons** open the volume mixer, network connections and battery settings.
+- **Show desktop** minimises every window.
+- **Right click** opens the CachyInterface menu; **double click** on empty panel space opens settings.
 
 ## Settings
 
-The settings window has four pages in the left sidebar.
+The settings window has nine pages in the left sidebar, a live search field across every page, a live
+taskbar preview, and a custom title bar. All **206 parameters** are grouped into cards.
 
-### About
-
-Application name, author, repository link, version, edition — and the yellow beta banner that asks for
-bug reports and fixes.
-
-### Customization
-
-- **Panel position** — bottom, top, left, right
-- **Start button** — leading or trailing edge
-- **Application buttons** — left, centre, right
-- **Panel thickness** — 32–120 px
-- **Corner radius** — 0–48 px
-- **Screen edge gap** — 0–48 px
-- **Content padding** — 0–40 px
-- **Start icon** — blue or white CachyOS logo
-- **Icon size** — 16–48 px
-- **Panel theme** — Dark, Cachy Blue, Midnight, Frost
-- **Background opacity** — 40–100 %
-- **Spacing between icons** — 0–24 px
-- **Panel border** — on or off
-- **Clock** — time only, or time with the date underneath
-- **Desktop button** — show the desktop from the right edge of the panel
-
-### System
-
-- Start CachyInterface with Windows (the same setting as the tray menu item)
-- Show or hide the CachyInterface panel
-- Hide the native Windows taskbar — restored automatically when disabled or when the app exits
-- Path to the configuration file and a shortcut to its folder
-
-### Cloud
-
-- Export `.cinter` — a configuration backup
-- Export `.cachy` — a complete profile
-- Import either format
-- Send to Google Drive — writes the profile to a temporary folder, copies its path to the clipboard and
-  opens Google Drive in your default browser, ready for a manual upload
+- **Taskbar** — edge, monitor, thickness, native-height matching, width, anchoring, offsets, corner radius,
+  padding, start button and icon.
+- **Appearance** — themes, custom colours, gradient, border, accent line, highlight, hover/active opacity,
+  icon shadows, separators, animation and preview.
+- **Task buttons** — pinned apps, icon sizes, automatic width, labels, running indicators, tooltips,
+  separators and click behaviour.
+- **Clock and tray** — time format, seconds, weekday, date, clock geometry, volume/network/battery,
+  percentages and the show-desktop button.
+- **Behaviour** — taskbar replacement, Explorer watch, secondary monitors, auto-hide, fullscreen hiding,
+  interaction, refresh interval, notifications and saving.
+- **Start menu** — size, columns, tiles, icons, names, opacity, radius, animation, header, clock, version,
+  footer buttons and close behaviour.
+- **System** — start with Windows, settings-window size, last page, beta notice, configuration folder.
+- **Profiles** — profile name, export/import `.cinter`, export `.cachy`, copy the settings path, Google
+  Drive hand-off and a guarded reset to defaults.
+- **About** — version, author, repository, parameter count, licence and the beta banner.
 
 ## Configuration files
 
-Settings are a readable JSON document:
+Settings are a readable JSON document with 206 parameters. A short excerpt:
 
 ```json
 {
-  "schema": 1,
+  "schema": 3,
   "edge": 0,
-  "thickness": 56,
-  "cornerRadius": 14,
-  "edgeInset": 8,
-  "contentPadding": 10,
-  "contentAlign": 0,
-  "startButtonLeading": true,
-  "iconStyle": 0,
-  "iconSize": 26,
-  "appSpacing": 6,
+  "thickness": 52,
+  "matchNativeThickness": true,
+  "fullWidth": true,
+  "cornerRadius": 0,
+  "edgeInset": 0,
   "theme": 0,
-  "opacity": 96,
-  "showBorder": true,
+  "opacity": 94,
+  "hideNativeTaskbar": true,
+  "restoreTaskbarOnExit": true,
+  "autoHide": false,
   "showClock": true,
-  "showDate": true,
-  "showDesktopButton": true,
-  "hideNativeTaskbar": false,
-  "panelEnabled": true,
-  "runAtStartup": false,
+  "showSeconds": false,
+  "menuColumns": 4,
   "language": "en"
 }
 ```
 
-`.cinter` and `.cachy` wrap the same object in a small envelope with the app name, format and version, so
-a profile can be validated before import.
+`.cinter` and `.cachy` wrap the same object in a small envelope with the app name, format version, build
+and parameter count, so a profile can be validated before import. Missing keys are filled with defaults,
+so files from 0.1.5 remain compatible; older files are migrated to the taskbar-replacement layout.
 
 ## Building from source
 
@@ -181,12 +164,16 @@ src/
   main.cpp                  process entry point, single-instance guard, GDI+ lifetime
   core/
     App.cpp/.h              orchestration: tray, menu, settings, panel
-    Settings.cpp/.h         JSON persistence, export and import
-    Autostart.cpp/.h        HKCU Run entry, native taskbar visibility
+    Settings.cpp/.h         JSON persistence, .cinter export/import and migration
+    SettingsSchema.cpp/.h   the table of all 206 parameters, pages and labels
+    Autostart.cpp/.h        HKCU Run entry, native taskbar visibility and thickness
     Text.cpp/.h             English/Russian string selection, UTF-8 conversions
   ui/
-    Panel.cpp/.h            layered AppBar panel drawn with GDI+
-    SettingsWindow.cpp/.h   DirectX 11 + Dear ImGui settings window
+    Theme.h                 shared palette and GDI+ drawing helpers
+    Panel.cpp/.h            layered AppBar taskbar, clock, tray, tooltips, auto-hide
+    SettingsWindow.cpp/.h   DirectX 11 + Dear ImGui window, custom chrome
+    SettingsWindowPages.cpp settings pages, cards, search, profiles and about
+    StartMenu.cpp/.h        application launcher
     TextureLoader.cpp/.h    PNG resource decoding through WIC
 resources/                  icons, manifest, version info
 .github/workflows/build.yml CI build and release
@@ -194,10 +181,10 @@ resources/                  icons, manifest, version info
 
 ## Roadmap
 
-- Multi-monitor panel selection
-- Pinned application shortcuts and a compact start menu
-- Per-app icon overrides
+- Per-app icon overrides and custom pinned shortcuts
 - Direct Google Drive upload through OAuth
+- Per-monitor panels with independent layouts
+- Hotkey and gesture actions
 
 ## Contributing
 

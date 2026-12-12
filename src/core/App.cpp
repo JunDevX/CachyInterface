@@ -3,10 +3,13 @@
 #include <commdlg.h>
 #include <shellapi.h>
 
+#include <algorithm>
 #include <cstring>
+#include <cwchar>
 #include <string>
 
 #include "core/Autostart.h"
+#include "core/SettingsSchema.h"
 #include "core/Text.h"
 #include "resource.h"
 #include "ui/Panel.h"
@@ -24,6 +27,8 @@ enum MenuCommand : UINT {
     kMenuPanel = 40003,
     kMenuHideTaskbar = 40004,
     kMenuExit = 40005,
+    kMenuExport = 40006,
+    kMenuImport = 40007,
 };
 
 const wchar_t* kFileFilter =
@@ -31,6 +36,25 @@ const wchar_t* kFileFilter =
 
 void DetectLanguage(std::string& tag) {
     tag = (PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_RUSSIAN) ? "ru" : "en";
+}
+
+std::wstring ExportFileName(const Settings& settings, bool cachyProfile) {
+    std::wstring name = ToWide(settings.profileName.empty() ? "Default" : settings.profileName);
+    for (wchar_t& ch : name) {
+        if (wcschr(L"\\/:*?\"<>|", ch) != nullptr) ch = L'-';
+    }
+    if (name.size() > 48) name.resize(48);
+
+    std::wstring file = L"CachyInterface-";
+    file += name;
+    file += L"-";
+#ifdef CACHY_VERSION
+    file += ToWide(CACHY_VERSION);
+#else
+    file += L"0.1.6";
+#endif
+    file += cachyProfile ? L".cachy" : L".cinter";
+    return file;
 }
 
 }  // namespace
@@ -58,10 +82,26 @@ bool App::Initialize(HINSTANCE instance) {
     iconSmall_ = static_cast<HICON>(
         LoadImageW(instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, smallCx, smallCy, LR_DEFAULTCOLOR));
 
-    store_.Load();
+    const bool loaded = store_.Load();
     if (store_.data.language.empty()) DetectLanguage(store_.data.language);
     SetLanguageFromTag(store_.data.language);
     store_.data.runAtStartup = IsAutostartEnabled();
+
+    if (!loaded) {
+        APPBARDATA bar{};
+        bar.cbSize = sizeof(bar);
+        if (SHAppBarMessage(ABM_GETTASKBARPOS, &bar)) {
+            if (bar.uEdge == ABE_TOP) {
+                store_.data.edge = static_cast<int>(PanelEdge::Top);
+            } else if (bar.uEdge == ABE_LEFT) {
+                store_.data.edge = static_cast<int>(PanelEdge::Left);
+            } else if (bar.uEdge == ABE_RIGHT) {
+                store_.data.edge = static_cast<int>(PanelEdge::Right);
+            } else if (bar.uEdge == ABE_BOTTOM) {
+                store_.data.edge = static_cast<int>(PanelEdge::Bottom);
+            }
+        }
+    }
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
@@ -72,7 +112,7 @@ bool App::Initialize(HINSTANCE instance) {
 
     host_ = CreateWindowExW(0, kHostClass, L"CachyInterface", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, this);
     if (!host_) return false;
-    SetTimer(host_, 1, 2000, nullptr);
+    SetTimer(host_, 1, 1000, nullptr);
 
     settings_ = std::make_unique<SettingsWindow>();
     settingsReady_ = settings_->Create(instance);
@@ -117,7 +157,7 @@ void App::Shutdown() {
     RemoveTrayIcon();
 
     if (taskbarHidden_) {
-        SetNativeTaskbarVisible(true);
+        if (store_.data.restoreTaskbarOnExit) SetNativeTaskbarVisible(true, true);
         taskbarHidden_ = false;
     }
     if (startMenu_) {
@@ -166,6 +206,9 @@ void App::ToggleStartMenu(const RECT& anchor, PanelEdge edge) {
     if (!startMenu_) return;
     startMenu_->Toggle(anchor, edge);
 }
+
+bool App::StartMenuVisible() const { return startMenu_ && startMenu_->IsVisible(); }
+
 void App::ShowDesktop() {
     INPUT inputs[4] = {};
     inputs[0].type = INPUT_KEYBOARD;
@@ -201,14 +244,14 @@ void App::SaveNow() { store_.Save(); }
 
 void App::ApplyNativeTaskbar() {
     bool changed = false;
-    if (store_.data.hideNativeTaskbar) {
+    if (store_.data.hideNativeTaskbar && store_.data.panelEnabled) {
+        SetNativeTaskbarVisible(false, store_.data.hideSecondaryTaskbars);
         if (!taskbarHidden_) {
-            SetNativeTaskbarVisible(false);
             taskbarHidden_ = true;
             changed = true;
         }
     } else if (taskbarHidden_) {
-        SetNativeTaskbarVisible(true);
+        SetNativeTaskbarVisible(true, true);
         taskbarHidden_ = false;
         changed = true;
     }
@@ -233,6 +276,7 @@ void App::SetAutostart(bool enabled) {
 
 void App::SetPanelEnabled(bool enabled) {
     store_.data.panelEnabled = enabled;
+    ApplyNativeTaskbar();
     ApplyLive();
     store_.Save();
 }
@@ -244,12 +288,26 @@ void App::SetHideNativeTaskbar(bool hidden) {
     store_.Save();
 }
 
-void App::Notify(const std::string& text) {
-    toast_ = text;
-    toastUntil_ = GetTickCount64() + 6000;
+void App::ResetSettings() {
+    const std::string language = store_.data.language;
+    store_.data = Settings{};
+    store_.data.language = language;
+    if (store_.data.language.empty()) DetectLanguage(store_.data.language);
+    SetLanguageFromTag(store_.data.language);
+    ApplyAutostart(false);
+    ApplyAll();
+    Notify(::S("All settings were reset to their defaults.", "Все настройки сброшены к значениям по умолчанию."));
 }
 
-bool App::ToastActive() const { return !toast_.empty() && GetTickCount64() < toastUntil_; }
+void App::Notify(const std::string& text) {
+    if (!store_.data.showToasts || text.empty()) return;
+    toast_ = text;
+    toastUntil_ = GetTickCount64() + static_cast<ULONGLONG>(std::max(1000, store_.data.toastDuration));
+}
+
+bool App::ToastActive() const {
+    return store_.data.showToasts && !toast_.empty() && GetTickCount64() < toastUntil_;
+}
 
 const char* App::ToastText() const { return ToastActive() ? toast_.c_str() : nullptr; }
 
@@ -312,6 +370,9 @@ void App::ShowStartMenu(POINT screenPoint) {
     append(MF_STRING | (store_.data.hideNativeTaskbar ? MF_CHECKED : MF_UNCHECKED), kMenuHideTaskbar,
            ::S("Hide Windows taskbar", "Скрывать панель задач Windows"));
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    append(MF_STRING, kMenuExport, ::S("Export settings (.cinter)", "Экспорт настроек (.cinter)"));
+    append(MF_STRING, kMenuImport, ::S("Import settings (.cinter)", "Импорт настроек (.cinter)"));
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     append(MF_STRING, kMenuExit, ::S("Exit", "Выход"));
 
     SetForegroundWindow(host_);
@@ -333,6 +394,12 @@ void App::ShowStartMenu(POINT screenPoint) {
         case kMenuHideTaskbar:
             SetHideNativeTaskbar(!store_.data.hideNativeTaskbar);
             break;
+        case kMenuExport:
+            ExportSettings(false);
+            break;
+        case kMenuImport:
+            ImportSettings();
+            break;
         case kMenuExit:
             Quit();
             break;
@@ -343,7 +410,8 @@ void App::ShowStartMenu(POINT screenPoint) {
 
 void App::ExportSettings(bool cachyProfile) {
     wchar_t path[MAX_PATH] = {};
-    wcscpy_s(path, cachyProfile ? L"cachyinterface-profile.cachy" : L"cachyinterface-settings.cinter");
+    const std::wstring suggested = ExportFileName(store_.data, cachyProfile);
+    wcsncpy_s(path, MAX_PATH, suggested.c_str(), _TRUNCATE);
 
     OPENFILENAMEW dialog{};
     dialog.lStructSize = sizeof(dialog);
@@ -357,7 +425,11 @@ void App::ExportSettings(bool cachyProfile) {
     if (!GetSaveFileNameW(&dialog)) return;
 
     if (store_.ExportTo(path)) {
-        Notify(::S("Settings exported successfully.", "Настройки успешно экспортированы."));
+        wchar_t message[256] = {};
+        const std::wstring format =
+            ToWide(::S("Settings exported: %d parameters.", "Настройки экспортированы: %d параметров."));
+        swprintf_s(message, format.c_str(), static_cast<int>(SettingsParameterCount()));
+        Notify(ToUtf8(message));
     } else {
         Notify(::S("Could not write the settings file.", "Не удалось записать файл настроек."));
     }
@@ -467,10 +539,10 @@ LRESULT App::HandleHostMessage(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
     }
 
     if (message == WM_TIMER && wparam == 1) {
-        // Keep the native taskbar hidden if Explorer brings it back after a
-        // refresh, without touching it on every tick.
-        if (store_.data.hideNativeTaskbar && IsNativeTaskbarVisible()) {
-            SetNativeTaskbarVisible(false);
+        if (store_.data.watchTaskbar && store_.data.hideNativeTaskbar && store_.data.panelEnabled &&
+            IsNativeTaskbarVisible()) {
+            SetNativeTaskbarVisible(false, store_.data.hideSecondaryTaskbars);
+            taskbarHidden_ = true;
             if (panel_) panel_->InvalidatePosition();
             ApplyLive();
         }
@@ -480,8 +552,9 @@ LRESULT App::HandleHostMessage(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
     if (taskbarCreatedMessage_ != 0 && message == taskbarCreatedMessage_) {
         trayAdded_ = false;
         AddTrayIcon();
-        if (store_.data.hideNativeTaskbar) {
-            SetNativeTaskbarVisible(false);
+        if (store_.data.hideNativeTaskbar && store_.data.panelEnabled) {
+            SetNativeTaskbarVisible(false, store_.data.hideSecondaryTaskbars);
+            taskbarHidden_ = true;
             if (panel_) panel_->InvalidatePosition();
             ApplyLive();
         }
