@@ -1345,8 +1345,6 @@ void Panel::Draw(Gdiplus::Graphics& graphics, int width, int height) {
             }
         }
     }
-
-    (void)iconRadius;
 }
 
 void Panel::DrawClock(Gdiplus::Graphics& graphics, const Gdiplus::RectF& rect, bool hovered) {

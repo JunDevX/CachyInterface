@@ -30,6 +30,7 @@ private:
         HWND window = nullptr;
         int pinned = -1;
         HitKind kind = HitKind::Task;
+        std::wstring label;
         std::wstring tip;
     };
 
