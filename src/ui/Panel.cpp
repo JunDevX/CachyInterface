@@ -1558,10 +1558,10 @@ void Panel::DrawBitmap(Gdiplus::Graphics& graphics, Gdiplus::Bitmap* bitmap, con
 
     Gdiplus::ImageAttributes attributes;
     Gdiplus::ColorMatrix matrix = {};
-    matrix.m00 = 1.0f;
-    matrix.m11 = 1.0f;
-    matrix.m22 = 1.0f;
-    matrix.m33 = alpha / 255.0f;
+    matrix.m[0][0] = 1.0f;
+    matrix.m[1][1] = 1.0f;
+    matrix.m[2][2] = 1.0f;
+    matrix.m[3][3] = alpha / 255.0f;
     attributes.SetColorMatrix(&matrix, Gdiplus::ColorMatrixFlagsDefault, Gdiplus::ColorAdjustTypeBitmap);
     graphics.DrawImage(bitmap, rect, 0.0f, 0.0f, static_cast<Gdiplus::REAL>(bitmap->GetWidth()),
                        static_cast<Gdiplus::REAL>(bitmap->GetHeight()), Gdiplus::UnitPixel, &attributes);
@@ -1801,7 +1801,9 @@ void Panel::PaintTip() {
             format.SetAlignment(Gdiplus::StringAlignmentNear);
             format.SetLineAlignment(Gdiplus::StringAlignmentCenter);
             Gdiplus::SolidBrush brush(palette.text);
-            const Gdiplus::RectF textRect(10.0f * scale_, 0.0f, width - 20.0f * scale_, height);
+            const Gdiplus::RectF textRect(10.0f * scale_, 0.0f,
+                                          static_cast<Gdiplus::REAL>(width) - 20.0f * scale_,
+                                          static_cast<Gdiplus::REAL>(height));
             graphics.DrawString(tipText_.c_str(), -1, &font, textRect, &format, &brush);
         }
     }

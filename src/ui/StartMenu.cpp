@@ -313,7 +313,7 @@ void StartMenu::Draw(Gdiplus::Graphics& graphics, int width, int height) {
                             Gdiplus::RectF(pad, pad * 0.4f, w - pad * 2.0f, headerHeight - pad * 0.4f), &left,
                             &textBrush);
 
-        Gdiplus::Font small(L"Segoe UI", std::max(8.0f, 9.0f * sc), Gdiplus::FontStyleRegular,
+        Gdiplus::Font smallFont(L"Segoe UI", std::max(8.0f, 9.0f * sc), Gdiplus::FontStyleRegular,
                             Gdiplus::UnitPixel);
         Gdiplus::SolidBrush dimBrush(palette.textDim);
         Gdiplus::StringFormat right;
@@ -324,7 +324,7 @@ void StartMenu::Draw(Gdiplus::Graphics& graphics, int width, int height) {
         if (s.menuShowEscHint) {
             const std::wstring hint = L"Esc";
             Gdiplus::RectF hintRect(rightEdge - 36.0f * sc, pad * 0.4f, 36.0f * sc, headerHeight - pad * 0.4f);
-            graphics.DrawString(hint.c_str(), -1, &small, hintRect, &right, &dimBrush);
+            graphics.DrawString(hint.c_str(), -1, &smallFont, hintRect, &right, &dimBrush);
             rightEdge -= 46.0f * sc;
         }
 
@@ -342,7 +342,7 @@ void StartMenu::Draw(Gdiplus::Graphics& graphics, int width, int height) {
             const Gdiplus::RectF clockRect(rightEdge - clockWidth, pad * 0.4f, clockWidth,
                                            headerHeight - pad * 0.4f);
             Gdiplus::SolidBrush clockBrush(palette.clock);
-            graphics.DrawString(clock, -1, &small, clockRect, &right, &clockBrush);
+            graphics.DrawString(clock, -1, &smallFont, clockRect, &right, &clockBrush);
             rightEdge -= clockWidth + 8.0f * sc;
         }
 
@@ -350,7 +350,7 @@ void StartMenu::Draw(Gdiplus::Graphics& graphics, int width, int height) {
             const std::wstring version = ToWide(std::string("v") + CACHY_VERSION);
             const Gdiplus::RectF versionRect(rightEdge - 54.0f * sc, pad * 0.4f, 54.0f * sc,
                                              headerHeight - pad * 0.4f);
-            graphics.DrawString(version.c_str(), -1, &small, versionRect, &right, &dimBrush);
+            graphics.DrawString(version.c_str(), -1, &smallFont, versionRect, &right, &dimBrush);
         }
 
         contentTop += headerHeight;

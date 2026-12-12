@@ -391,7 +391,7 @@ void SettingsWindow::SectionTitle(const char* title) {
     const float sc = scale_;
     if (fontSmall_) ImGui::PushFont(fontSmall_);
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.525f, 0.588f, 0.647f, 1.0f));
-    ImGui::TextUnformatted(theme::Uppercase(ToWide(title)).c_str());
+    ImGui::TextUnformatted(ToUtf8(theme::Uppercase(ToWide(title))).c_str());
     ImGui::PopStyleColor();
     if (fontSmall_) ImGui::PopFont();
     ImGui::Dummy(ImVec2(0.0f, 4.0f * sc));
